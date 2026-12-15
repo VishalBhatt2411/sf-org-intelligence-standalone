@@ -13,8 +13,16 @@ import { graphRouter } from "./routes/graphDefault";
 import { healthRouter } from "./routes/healthDefault";
 import { requireAuth } from "./middleware/requireAuth";
 import { startScheduler } from "./services/scheduler";
+import { assertRuntimeConfig, trustProxyHops } from "./services/runtimeConfig";
+import { prisma } from "./prisma";
+
+// A production boot with missing configuration stops here with a list of what to set.
+assertRuntimeConfig();
 
 const app = express();
+// Behind a reverse proxy (TRUST_PROXY=1) the rate limiter and secure cookies need the real client address.
+const proxyHops = trustProxyHops();
+if (proxyHops) app.set("trust proxy", proxyHops);
 app.use(helmet());
 app.use(cors({ origin: process.env.FRONTEND_URL, credentials: true }));
 app.use(express.json());
@@ -33,6 +41,16 @@ app.use("/connections/:connectionId/health", requireAuth, healthRouter);
 app.use("/connections", requireAuth, connectionsRouter);
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
+// Readiness: also proves the database is reachable, for load balancers and container health checks.
+app.get("/health/ready", async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("Readiness check failed:", err);
+    res.status(503).json({ ok: false });
+  }
+});
 
 // Safety net for anything a route handler didn't already catch itself (express-async-errors
 // forwards thrown/rejected errors from async handlers here instead of crashing the process).

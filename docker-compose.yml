@@ -1,15 +1,15 @@
+# Postgres + backend + frontend (nginx). Copy .env.example to .env and fill it in first; see the README.
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: sf_tech_debt
     volumes:
       - db_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
+    # Not published to the host: only the backend, on the compose network, talks to it.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
@@ -26,32 +26,41 @@ services:
         condition: service_healthy
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://postgres:postgres@db:5432/sf_tech_debt
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/sf_tech_debt
       PORT: 4000
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
-      JWT_SECRET: ${JWT_SECRET}
-      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY}
-      SF_CALLBACK_URL: ${SF_CALLBACK_URL}
-      SF_SANDBOX_CLIENT_ID: ${SF_SANDBOX_CLIENT_ID}
-      SF_SANDBOX_CLIENT_SECRET: ${SF_SANDBOX_CLIENT_SECRET}
-      SF_PROD_CLIENT_ID: ${SF_PROD_CLIENT_ID}
-      SF_PROD_CLIENT_SECRET: ${SF_PROD_CLIENT_SECRET}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?Set TOKEN_ENCRYPTION_KEY in .env}
+      SF_CALLBACK_URL: ${SF_CALLBACK_URL:-http://localhost:4000/auth/salesforce/callback}
+      SF_SANDBOX_CLIENT_ID: ${SF_SANDBOX_CLIENT_ID:-}
+      SF_SANDBOX_CLIENT_SECRET: ${SF_SANDBOX_CLIENT_SECRET:-}
+      SF_PROD_CLIENT_ID: ${SF_PROD_CLIENT_ID:-}
+      SF_PROD_CLIENT_SECRET: ${SF_PROD_CLIENT_SECRET:-}
       AI_PROVIDER: ${AI_PROVIDER:-anthropic}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
-      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     ports:
       - "4000:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 40s
+      retries: 5
 
   frontend:
     build:
       context: .
       dockerfile: frontend/Dockerfile
       args:
+        # Baked into the browser bundle at build time: the public URL of the backend.
         VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
       - "8080:80"
 

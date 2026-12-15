@@ -1,132 +1,302 @@
-# Salesforce Technical Debt AI — V1
+# Salesforce Tech Debt AI + Org Intelligence
 
-Connect a Salesforce org, scan its metadata, run rule-based technical debt checks, and get an AI (Claude) explanation + fix recommendation per finding. It also carries a ported subset of the Org Intelligence Platform: a **Graph Explorer** and **Org Health** (see below).
+Connect a Salesforce org, scan its metadata, and get:
 
-## Stack
+- **Technical debt findings** from rule-based checks, each with an AI (Claude, OpenAI or Gemini) explanation and fix recommendation.
+- **Graph Explorer**: a visual map of the org (objects, fields, Apex, flows, permissions) with Object, Field and Record lenses, an Intelligence Panel and directional impact analysis.
+- **Org Health**: scored Metadata, Code and Data health, plus Automation, Security and Storage facts, with a triaged findings queue.
 
-- **Backend**: Node + Express + TypeScript, Prisma + PostgreSQL, jsforce (Salesforce REST/Tooling/Metadata API), Anthropic SDK
-- **Frontend**: React + Vite + TypeScript, MUI, React Query, Recharts
+The Graph Explorer and Org Health are ported from the Salesforce-native Org Intelligence Platform (design and scope in `docs/PortDesign.md`).
 
-## Setup
+- [Architecture](#architecture)
+- [Local development](#local-development)
+- [Configuration reference](#configuration-reference)
+- [Deploying to production](#deploying-to-production)
+- [Sign-in and sessions](#sign-in-and-sessions)
+- [Graph Explorer and Org Health](#graph-explorer-and-org-health)
+- [Limitations](#limitations)
+- [Tests and CI](#tests-and-ci)
 
-1. **Postgres**: create a database and set `DATABASE_URL` in `backend/.env` (copy from `backend/.env.example`).
-2. **Claude**: put an `ANTHROPIC_API_KEY` in `backend/.env`.
-3. **Frontend env**: copy `frontend/.env.example` to `frontend/.env`.
-4. **Secrets**: generate `JWT_SECRET` and `TOKEN_ENCRYPTION_KEY` for `backend/.env` — these sign login sessions and encrypt stored Salesforce tokens at rest:
-   ```
+## Architecture
+
+```
+Browser ──► frontend (React, built to static files, served by nginx)
+   │
+   └──────► backend (Node + Express) ──► PostgreSQL        (scan results, graph, health, encrypted tokens)
+                    │
+                    └──────────────────► Salesforce APIs    (OAuth, REST, Tooling, Metadata)
+                    └──────────────────► AI provider        (optional "Explain" button)
+```
+
+| Part | Stack |
+|---|---|
+| `backend/` | Node 20, Express, TypeScript, Prisma + PostgreSQL, jsforce, Anthropic/OpenAI/Gemini |
+| `frontend/` | React 18, Vite, TypeScript, MUI 6, React Query |
+| Packaging | npm workspaces, Docker Compose (Postgres + backend + nginx) |
+
+Layout: `backend/src/{routes,services,graph,health,analysis}`, `backend/prisma` (schema and migrations),
+`frontend/src/{explorer,health,pages}`, `docs/` (design notes), `.github/workflows/ci.yml`.
+
+## Local development
+
+Prerequisites: Node 20+, PostgreSQL 14+, and (for the first connection to an org) the free
+[Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli) (`sf --version` should work).
+
+1. Create an empty PostgreSQL database.
+2. `cp backend/.env.example backend/.env` and `cp frontend/.env.example frontend/.env`, then set `DATABASE_URL` in
+   `backend/.env`. Add an `ANTHROPIC_API_KEY` (or another provider's key) if you want the AI Explain button.
+3. Generate the two secrets and put them in `backend/.env` as `JWT_SECRET` and `TOKEN_ENCRYPTION_KEY`:
+   ```bash
    node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
    ```
-5. Install deps, generate the Prisma client, and run migrations:
-   ```
+4. Install, then create the tables:
+   ```bash
    npm install
    npm run db:migrate
    ```
-6. **Create a login user** (the app now requires signing in — see "Auth" below):
+5. Run both servers (two terminals):
+   ```bash
+   npm run dev:backend    # http://localhost:4000
+   npm run dev:frontend   # http://localhost:5173
    ```
-   npm run create-admin -w backend -- --email you@company.com --password "..." --name "You"
-   ```
-7. **Salesforce CLI**: install the free [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli) (`sf --version` should work in a terminal). Nothing else to configure — no manual "New Connected App" form, no manual secret copy-paste.
-8. Run both apps (two terminals):
-   ```
-   npm run dev:backend
-   npm run dev:frontend
-   ```
-9. Open `http://localhost:5173`, sign in with the user from step 6, then click **Sandbox** or **Production**. The first time for a given environment:
-   - The backend spawns `sf org login web` itself, which pops a browser window for you to log into that org normally (username/password, whatever your org requires).
-   - Once that finishes, the backend creates this app's own Connected App via the Metadata API (self-generating a Client ID/Secret — nobody ever sees or types them) and saves it to `backend/.env`.
-   - You're then sent to Salesforce's own "Allow access?" consent screen for the new app. Click Allow.
-   - You land back on the dashboard, connected. Every later click for that same environment skips straight to that consent screen (no re-login needed).
+6. Open `http://localhost:5173` and click **Sandbox** or **Production** (Production also covers Developer Edition
+   orgs). The first time for an org, the backend runs `sf org login web` for you: log in normally in the browser
+   window that opens, then the backend creates this app's own Connected App in that org, saves its key to
+   `backend/.env`, and sends you to Salesforce's "Allow access?" screen. Later connections skip straight to Allow.
+7. Click **Run Scan**.
 
-   A Connected App lives inside one specific org, so sandbox and production each get their own — that's a Salesforce platform rule, not a limitation of this app. Note: **this automation only works because the backend and your browser are on the same machine** (a local dev tool). It won't work once this is deployed somewhere else — see "Deployment" below. Also, some orgs (seen on certain sandboxes) have Connected App creation disabled entirely by Salesforce; if you hit "You can't create a connected app... contact Salesforce Customer Support," that's an org-level restriction no tool can bypass — try a different org or ask your Salesforce admin/Support to enable it.
-10. Click **Run Scan**.
+This automation only works because the backend and your browser are on the same machine. A deployed server cannot
+use it, so production uses a Connected App you create once by hand (next section). Some orgs disable Connected App
+creation entirely ("You can't create a connected app..."); that is a Salesforce org restriction.
 
-## Auth
+## Configuration reference
 
-The app requires signing in (`backend/src/routes/auth.ts`, `POST /auth/login`) — a JWT in an httpOnly cookie, checked by `requireAuth` middleware on every route except `/health` and `/auth/login`. There's still a single shared Organization behind the scenes (see "Known simplifications"), but every user needs their own login now instead of the API being wide open. Create users with `npm run create-admin -w backend -- --email ... --password ...` (re-run with the same email to reset a password). Salesforce access/refresh tokens are encrypted at rest (`backend/src/services/crypto.ts`, AES-256-GCM, keyed by `TOKEN_ENCRYPTION_KEY`) rather than stored in plaintext.
+Backend settings (`backend/.env` locally; environment variables or the root `.env` when using Docker Compose).
+In production the server **refuses to start** and lists whatever is missing from the required set.
 
-## Deployment
+| Variable | Required in production | Purpose |
+|---|---|---|
+| `NODE_ENV` | yes (`production`) | Turns on secure cookies, the stricter rate limit and the startup checks; disables the local `sf` CLI auto-setup |
+| `DATABASE_URL` | yes | PostgreSQL connection string |
+| `FRONTEND_URL` | yes | Exact public origin of the web app (CORS allow-list and post-login redirect), e.g. `https://app.example.com` |
+| `JWT_SECRET` | yes | Signs session cookies. 48 random bytes, hex |
+| `TOKEN_ENCRYPTION_KEY` | yes | AES-256-GCM key for stored Salesforce tokens. Changing it later invalidates stored tokens (connect again) |
+| `SF_CALLBACK_URL` | yes | OAuth callback; must equal the Connected App's callback URL, e.g. `https://api.example.com/auth/salesforce/callback` |
+| `SF_PROD_CLIENT_ID` / `SF_PROD_CLIENT_SECRET` | one pair at least | Connected App key and secret for Production and Developer Edition orgs |
+| `SF_SANDBOX_CLIENT_ID` / `SF_SANDBOX_CLIENT_SECRET` | one pair at least | Same, for sandboxes (a sandbox has its own Connected App) |
+| `PORT` | no (4000) | Backend port |
+| `TRUST_PROXY` | behind a proxy | Number of reverse proxies in front of the backend (`1` for one). Needed so rate limiting sees real client addresses |
+| `AI_PROVIDER`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENAI_MODEL`, `GEMINI_MODEL` | no | AI Explain. Set the key for the provider you pick |
 
-- **Env vars**: see `backend/.env.example` / `frontend/.env.example`. Set `NODE_ENV=production` on the backend — this disables the local `sf`-CLI Connected App auto-setup (it needs a browser + CLI on the same machine as the backend, so it silently can't work on a real server) and requires `SF_SANDBOX_CLIENT_ID`/`SECRET` and/or `SF_PROD_CLIENT_ID`/`SECRET` to already be set, from a Connected App created once via Salesforce Setup (or by running the local auto-setup once and copying its output).
-- **Migrations**: run `npm run prisma:migrate:deploy -w backend` (not `prisma:migrate`, which is dev-only and can prompt) before starting the server. The Docker image runs this automatically on boot.
-- **Docker**: `docker compose up --build` builds and runs Postgres + backend + frontend (nginx) together. Set `JWT_SECRET`, `TOKEN_ENCRYPTION_KEY`, and the Salesforce/AI env vars in your shell or an `.env` file before running (see `docker-compose.yml` for the full list).
-- **CI**: `.github/workflows/ci.yml` type-checks and builds both workspaces and runs the backend test suite on every push/PR.
-- **Upgrading an existing deployment** that predates token encryption: run `npm run encrypt-existing-tokens -w backend` once after setting `TOKEN_ENCRYPTION_KEY` — it encrypts any connections still storing plaintext tokens in place (safe to re-run).
+Frontend setting: `VITE_API_URL`, the public URL of the backend. It is **compiled into the bundle at build time**, so
+change it and rebuild (`docker compose build frontend`) rather than restarting.
 
-## What's actually implemented in this pass
+## Deploying to production
 
-- Login-gated app (JWT session cookie) in front of a single shared Salesforce connection, with a sandbox/production picker for that connection
-- Fully automated Connected App provisioning (`backend/src/services/connectedAppSetup.ts`), triggered by the Connect button itself — spawns `sf org login web`, then self-generates a Client ID/Secret via the Metadata API instead of the manual Setup UI flow
-- Metadata scan: custom objects + a handful of standard objects (Account/Contact/Opportunity/Lead/Case), Apex classes, triggers, flows (via Metadata API), profiles, permission sets
-- Debt checks: SOQL/DML-in-loop, hardcoded IDs, large classes, high branch complexity, inactive/duplicate flows, automation sprawl, multiple triggers per object, trigger/flow conflicts, large objects, over-permissioned profiles/permission sets, guest user write access, broad field-edit access, unused fields/objects, likely-duplicate fields
-- Health score (100 minus severity-weighted deductions, per category + overall)
-- AI "Explain" button per finding (Claude call, cached in `ai_recommendations`)
-- Graph Explorer and Org Health tabs (see the section above)
+This is the path verified by CI: GitHub Actions builds the images and boots the whole stack on every push
+(`docker-smoke` job in `.github/workflows/ci.yml`).
 
-## Graph Explorer and Org Health (ported from Org Intelligence)
+### What you need
 
-Two tabs ported from the Salesforce-native Org Intelligence Platform. Design, scope and the reasons for each
-change from the source are in `docs/PortDesign.md`. Hierarchy Manager is deferred, and the source's Tech Debt
-module is not ported because this app has its own.
+- A Linux server (or any host) with Docker and the Docker Compose plugin.
+- **Two hostnames on the same registrable domain**, for example `app.example.com` (web app) and `api.example.com`
+  (backend). The login cookie is `SameSite=Lax`, so a web app and API on unrelated domains cannot share a session.
+- **HTTPS** on both. The session cookie is `Secure` in production, so plain `http://` only works on `localhost`.
+- A Salesforce user who can create a Connected App in the org being analysed (System Administrator is simplest).
+- Optionally, an API key for the AI Explain button.
 
-The Graph Explorer follows the native layout and behaviour (directional relationship canvas, Intelligence Panel,
-connector detail dialog) in this app's own theme, and has three lenses: Object, Field and Record. Record mode
-picks an object, then one of its records, and draws its parent and child records live from the org; nothing
-about the records is stored.
+### 1. Create the Salesforce Connected App (once per org)
 
-**How it is fed.** Every scan now also builds a per-connection metadata graph (nodes and edges in Postgres, see
-the `Graph*` models and the `add_org_health` migration), then refreshes the scan-based Org Health sections.
-Neither stage can fail the scan outright: a graph failure marks the scan `completed_with_errors`, and a health
-failure is only logged. Run `npm run db:migrate` after pulling to create the new tables.
+A Connected App belongs to one org, so create one in each org you will connect (Production/Developer Edition, and
+separately each sandbox).
 
-**Graph Explorer** (`frontend/src/explorer`, `backend/src/graph`): search, expand/collapse with reference-counted
-visibility, lane (object) and radial (field) layouts, hub clustering, mini-map, breadcrumbs, dark mode, a detail
-panel and directional impact analysis. The graph is read lazily (expansion capped at 500 nodes, impact at 150).
+1. Setup → **App Manager** → **New Connected App**.
+2. Name it (for example `Org Intelligence`) and set a contact email.
+3. Check **Enable OAuth Settings**.
+4. **Callback URL**: `https://api.example.com/auth/salesforce/callback` (exactly your `SF_CALLBACK_URL`).
+5. **Selected OAuth Scopes**: *Manage user data via APIs (api)* and *Perform requests at any time (refresh_token, offline_access)*.
+6. Keep **Require Secret for Web Server Flow** on. PKCE is used automatically.
+7. Save. Salesforce can take a few minutes before a new Connected App accepts logins.
+8. Open **Manage Consumer Details** and copy the **Consumer Key** and **Consumer Secret**. They become
+   `SF_PROD_CLIENT_ID` / `SF_PROD_CLIENT_SECRET` (or the `SF_SANDBOX_` pair for a sandbox).
+
+### 2. Configure
+
+```bash
+git clone https://github.com/VishalBhatt2411/sf-org-intelligence-standalone.git
+cd sf-org-intelligence-standalone
+cp .env.example .env
+```
+
+Edit `.env` (every variable is explained in the file):
+
+```ini
+POSTGRES_PASSWORD=<24 random bytes, hex>
+JWT_SECRET=<48 random bytes, hex>
+TOKEN_ENCRYPTION_KEY=<48 random bytes, hex>
+FRONTEND_URL=https://app.example.com
+VITE_API_URL=https://api.example.com
+SF_CALLBACK_URL=https://api.example.com/auth/salesforce/callback
+TRUST_PROXY=1
+SF_PROD_CLIENT_ID=...
+SF_PROD_CLIENT_SECRET=...
+ANTHROPIC_API_KEY=...        # optional
+```
+
+Generate each random value with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`
+(use 24 for the database password, letters and digits only). Keep `.env` private and back it up: without the same
+`TOKEN_ENCRYPTION_KEY` the stored Salesforce connection cannot be read.
+
+### 3. Start
+
+```bash
+docker compose up -d --build
+docker compose ps          # db, backend and frontend should be running; backend shows "healthy"
+```
+
+On first start the backend applies all database migrations by itself, then serves on port 4000. The web app is on
+port 8080. If a required setting is missing, the backend exits immediately and `docker compose logs backend` names it.
+
+### 4. Put HTTPS in front
+
+Terminate TLS with a reverse proxy on the host and forward each hostname to a container port. With
+[Caddy](https://caddyserver.com) (automatic certificates), `/etc/caddy/Caddyfile`:
+
+```
+app.example.com {
+    reverse_proxy localhost:8080
+}
+api.example.com {
+    reverse_proxy localhost:4000
+}
+```
+
+Point both DNS records at the server, and open only ports 80 and 443 in its firewall. The compose file publishes
+8080 and 4000 on the host for the proxy, so block them from the outside. Keep `TRUST_PROXY=1` for one proxy.
+Postgres is not published at all.
+
+### 5. First connection
+
+Open `https://app.example.com`, choose **Production** (or **Sandbox**), log in to Salesforce, click **Allow**, then
+**Run Scan**. The Graph Explorer is empty until the first scan has finished.
+
+### Day-two operations
+
+| Task | Command |
+|---|---|
+| Health | `curl https://api.example.com/health` (process) and `/health/ready` (also checks the database) |
+| Logs | `docker compose logs -f backend` |
+| Update | `git pull && docker compose up -d --build` (migrations run on boot) |
+| Back up | `docker compose exec -T db pg_dump -U postgres sf_tech_debt > backup.sql` |
+| Restore | `docker compose exec -T db psql -U postgres sf_tech_debt < backup.sql` |
+| Stop | `docker compose down` (add `-v` only to delete the database volume) |
+
+Run **exactly one backend instance**. Scheduled scans, the Data check and the in-flight OAuth login are kept in the
+backend process's memory, so several replicas would repeat scans and could lose a login half-way. Migrations also run
+on every boot, which assumes a single instance.
+
+### Without Docker
+
+```bash
+npm ci
+npm run prisma:generate -w backend
+npm run build -w backend
+npm run prisma:migrate:deploy -w backend      # apply migrations (never `prisma:migrate`, which is for development)
+NODE_ENV=production npm start -w backend      # with the environment variables above set
+VITE_API_URL=https://api.example.com npm run build -w frontend
+```
+
+Serve `frontend/dist` from any static host or nginx with a fallback to `index.html` (see `frontend/nginx.conf`) and run
+the backend under a process manager such as systemd or pm2.
+
+### Security checklist
+
+- Secrets only in `.env` or your platform's secret store; `.env` is git-ignored and `.dockerignore`d.
+- Salesforce tokens are encrypted at rest. API routes require a valid session and are scoped to that session's connection.
+- Cookies are `HttpOnly`, `Secure` and `SameSite=Lax`; helmet headers and a rate limit (1500 requests per 15 minutes per client) are on.
+- Anyone who can complete the Salesforce login for your Connected App can use the app. Limit who may use it in the
+  Connected App's own policies (Manage → *Permitted Users: Admin approved users are pre-authorized*, then assign a
+  permission set).
+- Keep the database and the Docker host patched, and back up regularly.
+
+### Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| Backend exits: "Cannot start in production, missing configuration: ..." | Set the listed variables in `.env`, then `docker compose up -d` |
+| After allowing access you land back on the login page | Cookie not stored: use HTTPS, and make sure `FRONTEND_URL` and `VITE_API_URL` are on the same registrable domain |
+| Browser console shows CORS errors | `FRONTEND_URL` must equal the browser's address exactly (scheme, host, no trailing slash) |
+| Salesforce error `invalid_client_id` or `redirect_uri_mismatch` | Wrong key, or `SF_CALLBACK_URL` differs from the Connected App's callback. A new Connected App may need a few minutes |
+| Salesforce error `OAUTH_APPROVAL_ERROR_GENERIC` or "not approved" | The user is not permitted by the Connected App's policies; assign them access |
+| "Salesforce connection no longer exists" or 401s | Someone connected again, which replaces the single connection. Sign in again |
+| Rate-limit errors, or everyone treated as one client | Set `TRUST_PROXY=1` when behind one reverse proxy |
+| Graph Explorer says "Nothing to explore yet" | No scan has finished for this connection (a new connection starts empty). Run a scan |
+
+## Sign-in and sessions
+
+There are no separate app accounts. Signing in **is** the Salesforce OAuth login: completing it creates the connection
+and a signed session cookie (7 days, HttpOnly) whose payload identifies that connection. Every API route requires it
+except `/health`, `/health/ready` and the sign-in routes under `/auth`, and any other connection id answers 404.
+
+There is one shared organisation record and one Salesforce connection at a time. Connecting again, as anyone, replaces
+the connection and ends other people's sessions (they get "connection no longer exists" until they sign in again).
+
+## Graph Explorer and Org Health
+
+Both are fed by every scan: a scan builds a per-connection metadata graph (nodes and edges in Postgres), then
+refreshes the scan-based Org Health sections. A graph failure marks the scan `completed_with_errors`; a health failure
+is only logged. Design and the reasons for each change from the source are in `docs/PortDesign.md`.
+
+**Graph Explorer** (`frontend/src/explorer`, `backend/src/graph`) has three lenses:
+
+- **Object**: pick an object to see who references it (left) and what it references (right), with connector
+  detail, an Intelligence Panel with impact analysis, and Setup links.
+- **Field**: pick any node, usually a field, and walk its relationships in a radial layout.
+- **Record**: pick an object, then one of its records, to draw its parent and child records live from the org.
+  Nothing about the records is stored.
+
+Search, expand/collapse, hub clustering, a mini-map, breadcrumbs, dark canvas and directional impact analysis are included. The graph is read lazily (expansion capped at 500 nodes, impact at 150).
 
 **Org Health** (`frontend/src/health`, `backend/src/health`): Metadata, Code and Data are scored; Automation and
-Security show facts; Storage reports limits. Scan-based sections update with each scan or on **Refresh**;
-Security and Storage read Salesforce live; the **Data check** runs in the background and is polled. Findings
-carry evidence, risk, remediation and a score breakdown, and can be triaged (status, owner, due date, notes,
-compensating control, risk-acceptance expiry, false-positive reason) with a change history. The Remediation tab
-filters, sorts, pages and exports the queue as CSV. "Open in Graph Explorer" jumps from a finding to its node.
+Security show facts; Storage reports limits. Scan-based sections update with each scan or on **Refresh**; Security
+and Storage read Salesforce live; the **Data check** runs in the background and is polled. Findings carry evidence,
+risk and remediation and can be triaged (status, owner, due date, notes, risk acceptance) with a change history.
+The Remediation tab filters, sorts, pages and exports the queue as CSV, and "Open in Graph Explorer" jumps from a
+finding to its node.
 
-API (all behind `requireAuth`, scoped to the session's connection; any other connection id answers 404):
+API (all behind the session cookie):
 
 | Prefix | Routes |
 |---|---|
-| `/connections/:connectionId/graph` | `search`, `browse`, `summary`, `objects/:apiName/fields`, `nodes/:key`, `nodes/:key/expand`, `nodes/:key/impact` |
-| `/connections/:connectionId/health` | `summary`, `severity-registry`, `trend`, `:section`, `:section/drilldown`, `sync/:section`, `data/run`, `findings`, `findings/:id` (+ `related`, `history`, `navigate`, `PATCH`), `remediation`, `remediation/summary`, `remediation/export` |
+| `/connections/:connectionId/graph` | `search`, `browse`, `summary`, `objects/:apiName/fields`, `nodes/:key`, `nodes/:key/expand`, `nodes/:key/impact` (plus record-mode routes) |
+| `/connections/:connectionId/health` | `summary`, `severity-registry`, `trend`, `:section`, `:section/drilldown`, `sync/:section`, `data/run`, `findings`, `findings/:id`, `remediation`, `remediation/summary`, `remediation/export` |
+| `/scans`, `/findings`, `/connections` | scans, components, exports, finding status and AI explanations, scheduling |
 
-Behaviour worth knowing:
+Scores are computed on the server (Good >= 70, Warning >= 40, Critical < 40). Thresholds are defaults in
+`HealthConfig` (`backend/src/health/config.ts`); there is no admin screen for them yet.
 
-- Scores are computed on the server; the UI only displays them. Severity bands are Good >= 70, Warning >= 40,
-  Critical < 40, and every badge carries text as well as colour.
-- A live section nobody has run shows "Not run yet"; a partial or unreadable result is flagged and its findings
-  are never auto-resolved on an incomplete run.
-- Thresholds (dependency counts, field counts, data objects, sensitive objects, and so on) are defaults in
-  `HealthConfig` (`backend/src/health/config.ts`). There is no admin screen for them yet.
-- The Data check runs inside the backend process, one per connection at a time. It is not safe across multiple
-  backend instances.
-- Org Health is open to any authenticated user of the organization. The change history records the organization
-  id as the actor because the standalone app has no per-user id.
+## Limitations
 
-**Not verified against a live org.** Everything is covered by unit tests with fakes for Salesforce. The Tooling
-and SOQL field names used by Security, Data and Storage (PermissionSet `Permissions*` fields, `ObjectPermissions`,
-`PermissionSetAssignment` aggregates, the `/limits` resource) have not been run against a real org, and the
-frontend has pure-function tests but no DOM tests. Expect to correct field names on first contact.
+- **One connection, one backend instance** (see above). Not multi-tenant.
+- Debt checks for SOQL/DML in loops and complexity are regex and brace-depth heuristics, not an Apex parser.
+- The scan covers custom objects plus a standard-object allowlist (`backend/src/services/scanEngine.ts`) to avoid
+  hundreds of describe calls per scan.
+- Graph Explorer: Field mode lists relationship fields only; "Highlight on Graph" works in Object mode only; Record
+  mode has no field breakdown; the canvas opens at 100% zoom (use **Fit to Screen**).
+- The frontend has pure-function tests but no browser (DOM) tests.
+- Not in v1: test coverage in Code Health, field-level security and Health Check score in Security, duplicate-rule
+  integration in Data Health, Hierarchy Manager.
 
-Not in v1: test coverage in Code Health, field-level security and the Health Check score in Security, native
-duplicate-rule integration in Data Health, Hierarchy Manager.
+## Tests and CI
 
-## Known simplifications (by design, not oversights)
+```bash
+npm test -w backend      # Vitest, fakes for Salesforce
+npm test -w frontend     # Vitest, pure functions
+npm run build -w backend && npm run build -w frontend
+```
 
-- **SOQL/DML-in-loop and complexity checks are regex/brace-depth heuristics**, not a real Apex AST parser — good enough to flag likely issues, will have false negatives on unusual formatting.
-- **Unused field/object detection is still a substring search** across scanned Apex/trigger/flow text. The Graph Explorer now holds a dependency graph, but the debt checks do not use it yet.
-- **Object scan is limited to custom objects + a small standard-object allowlist** to avoid hundreds of describe calls per scan; widen the allowlist in `backend/src/services/scanEngine.ts` if you need full org coverage.
-- **Single-organization, not multi-tenant** — there's a real login now (see "Auth" above), but every user shares the one `Organization` row and its one Salesforce connection; there's no per-customer data isolation or signup flow.
-- **Empty-field and validation-rule checks are skipped** — empty-field detection needs live record data (aggregate queries per field), not just metadata; validation rules aren't in the FRD's storage schema.
-- **Connected App auto-setup requires "Customize Application" permission** on the target org (standard on System Administrator) and will fail on orgs where Salesforce has disabled Connected App creation entirely (a per-org platform restriction, not something any tool can work around).
-- **The auto-setup only works locally** — it works by spawning a CLI login on the same machine as the backend. A real deployed/hosted version of this tool would need each org's admin to install a published Connected App the normal way instead; this shortcut is specific to running everything on your own machine.
+`.github/workflows/ci.yml` runs the same on every push and pull request, then builds the Docker images and boots the
+whole stack (`docker-smoke`): readiness endpoint, the web app and its client-side routes, and a 401 for an
+unauthenticated API call.
 
-## Roadmap (per FRD)
-
-V2 adds Automation Dependency Maps and PDF reports (basic Impact Analysis now exists in the Graph Explorer). V3 adds AI Chat, Documentation Generator, and Root Cause Analysis, which can build on the graph.
+Roadmap: V2 adds automation dependency maps and PDF reports; V3 adds AI chat, documentation generation and root-cause analysis on top of the graph.

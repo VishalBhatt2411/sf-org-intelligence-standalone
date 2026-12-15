@@ -33,7 +33,46 @@ jobs:
           JWT_SECRET: ci-test-secret
           TOKEN_ENCRYPTION_KEY: ci-test-key
 
+      - name: Frontend tests
+        run: npm test -w frontend
+
       - name: Frontend typecheck & build
         run: npm run build -w frontend
         env:
           VITE_API_URL: http://localhost:4000
+
+  # Builds both images and boots the whole stack with throwaway values, which proves that the Dockerfiles,
+  # the compose file, the migrations on an empty database and the startup checks work together.
+  docker-smoke:
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write a throwaway .env
+        run: |
+          cat > .env <<'EOF'
+          POSTGRES_PASSWORD=ci0password0only
+          JWT_SECRET=ci-jwt-secret-not-for-real-use
+          TOKEN_ENCRYPTION_KEY=ci-encryption-key-not-for-real-use
+          SF_PROD_CLIENT_ID=ci-client-id
+          SF_PROD_CLIENT_SECRET=ci-client-secret
+          EOF
+
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait --wait-timeout 300
+
+      - name: Check the running stack
+        run: |
+          curl -fsS http://localhost:4000/health/ready
+          curl -fsS -o /dev/null http://localhost:8080/
+          curl -fsS -o /dev/null http://localhost:8080/some/client/side/route
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:4000/scans)" = "401"
+
+      - name: Show logs when something failed
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v

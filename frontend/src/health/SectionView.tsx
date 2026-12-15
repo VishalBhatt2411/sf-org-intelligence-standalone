@@ -42,7 +42,8 @@ export function SectionView({ api, section, onOpenFinding }: Props) {
     onSuccess: (report) => {
       refreshAll();
       const f = report.findings;
-      notify(f ? `Updated — ${f.created} new, ${f.reopened} reopened, ${f.resolved} resolved` : "Updated");
+      const changes = f ? [f.created && `${f.created} new`, f.reopened && `${f.reopened} reopened`, f.resolved && `${f.resolved} resolved`].filter(Boolean) : [];
+      notify(changes.length > 0 ? `Updated — ${changes.join(", ")}` : "Refreshed — no changes in the findings");
     },
     onError: (e) => notify(errorMessage(e), "error"),
   });
