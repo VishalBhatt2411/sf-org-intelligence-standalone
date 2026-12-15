@@ -30,7 +30,7 @@ Browser ──► frontend (React, built to static files, served by nginx)
 
 | Part | Stack |
 |---|---|
-| `backend/` | Node 20, Express, TypeScript, Prisma + PostgreSQL, jsforce, Anthropic/OpenAI/Gemini |
+| `backend/` | Node 24, Express, TypeScript, Prisma + PostgreSQL, jsforce, Anthropic/OpenAI/Gemini |
 | `frontend/` | React 18, Vite, TypeScript, MUI 6, React Query |
 | Packaging | npm workspaces, Docker Compose (Postgres + backend + nginx) |
 
@@ -39,7 +39,7 @@ Layout: `backend/src/{routes,services,graph,health,analysis}`, `backend/prisma` 
 
 ## Local development
 
-Prerequisites: Node 20+, PostgreSQL 14+, and (for the first connection to an org) the free
+Prerequisites: Node 22.19 or newer (24 LTS recommended), PostgreSQL 14+, and (for the first connection to an org) the free
 [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli) (`sf --version` should work).
 
 1. Create an empty PostgreSQL database.

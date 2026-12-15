@@ -1,4 +1,4 @@
-FROM node:20-slim AS build
+FROM node:24-slim AS build
 # Prisma's query engine needs OpenSSL, which the slim image does not ship.
 RUN apt-get update -y && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -10,7 +10,7 @@ COPY backend backend
 RUN npm run --workspace=backend prisma:generate
 RUN npm run --workspace=backend build
 
-FROM node:20-slim
+FROM node:24-slim
 RUN apt-get update -y && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NODE_ENV=production
