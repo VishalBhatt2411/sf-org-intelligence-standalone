@@ -98,15 +98,18 @@ export function analyzeArchitecture(
     for (const target of refs) {
       if (target === objectName || seenPairs.has([target, objectName].sort().join("::"))) continue;
       if (outgoingByObject.get(target)?.has(objectName)) {
-        seenPairs.add([objectName, target].sort().join("::"));
+        // Name the pair alphabetically: which object the loop meets first depends on the (unordered) field
+        // query, so "A / B" one scan and "B / A" the next would show up as a new and a resolved finding each time.
+        const [first, second] = [objectName, target].sort();
+        seenPairs.add(`${first}::${second}`);
         findings.push({
           category: "architecture",
           ruleKey: "circular_object_reference",
           severity: "low",
-          title: `${objectName} and ${target} reference each other`,
+          title: `${first} and ${second} reference each other`,
           detail: "A circular lookup relationship between these objects complicates data loads, deletes, and sharing calculations.",
           componentType: "SfObject",
-          componentName: `${objectName} / ${target}`,
+          componentName: `${first} / ${second}`,
         });
       }
     }
