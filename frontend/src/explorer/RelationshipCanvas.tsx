@@ -112,11 +112,20 @@ function Inner({ nodes, edges, view: suppliedView, kind = "Object", centerNodeKe
     setZoomMode("fit");
   }, [diagram.canvasWidth, diagram.canvasHeight]);
 
-  // Maximise changes the pane size, so a fitted view re-fits.
+  // A fitted view re-fits whenever its pane changes size: maximise, collapsing the sidebar or the Intelligence
+  // Panel, or resizing the window.
+  const refit = useRef(fit);
+  refit.current = zoomMode === "fit" ? fit : () => undefined;
   useEffect(() => {
-    if (zoomMode === "fit") fit();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [maximized]);
+    refit.current();
+  }, [maximized, fit, zoomMode]);
+  useEffect(() => {
+    const el = wrapperRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => refit.current());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const setZoomTo = (z: number) => {
     setZoom(clamp(Math.round(z * 100) / 100, MIN_ZOOM, MAX_ZOOM));
@@ -144,14 +153,14 @@ function Inner({ nodes, edges, view: suppliedView, kind = "Object", centerNodeKe
   if (!root) return null;
 
   const laneTitle = (eyebrow: string, title: string, tip: string, align: "left" | "right") => (
-    <Box sx={{ flex: 1, textAlign: align }}>
-      <Stack direction="row" alignItems="center" justifyContent={align === "right" ? "flex-end" : "flex-start"} spacing={0.5}>
-        <Typography sx={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", color: t.accent }}>{eyebrow}</Typography>
+    <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Stack direction="row" alignItems="center" justifyContent={align === "right" ? "flex-end" : "flex-start"} spacing={0.75} sx={{ minWidth: 0 }}>
+        <Typography noWrap sx={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", color: t.accent }}>{eyebrow}</Typography>
+        <Typography noWrap sx={{ fontSize: 11, color: t.muted, flexShrink: 0 }}>· {title}</Typography>
         <Tooltip title={tip} arrow>
-          <InfoOutlined sx={{ fontSize: 14, color: t.muted }} aria-label={tip} />
+          <InfoOutlined sx={{ fontSize: 14, color: t.muted, flexShrink: 0 }} aria-label={tip} />
         </Tooltip>
       </Stack>
-      <Typography sx={{ fontSize: 12, color: t.muted }}>{title}</Typography>
     </Box>
   );
 
@@ -289,7 +298,7 @@ function Inner({ nodes, edges, view: suppliedView, kind = "Object", centerNodeKe
 
   return (
     <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", bgcolor: t.sunken, border: "1px solid", borderColor: t.border, borderRadius: maximized ? 2 : 3, overflow: "hidden" }}>
-      <Stack direction="row" alignItems="center" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ px: 1.5, py: 1, bgcolor: t.surface, borderBottom: "1px solid", borderColor: t.border }}>
+      <Stack direction="row" alignItems="center" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ flexShrink: 0, px: 1.5, py: 0.5, bgcolor: t.surface, borderBottom: "1px solid", borderColor: t.border }}>
         <Chip
           size="small"
           label={
@@ -343,7 +352,7 @@ function Inner({ nodes, edges, view: suppliedView, kind = "Object", centerNodeKe
         </Tooltip>
       </Stack>
 
-      <Stack direction="row" sx={{ px: 2, py: 1, bgcolor: t.surface, borderBottom: "1px solid", borderColor: t.border }}>
+      <Stack direction="row" sx={{ flexShrink: 0, px: 2, py: 0.5, bgcolor: t.surface, borderBottom: "1px solid", borderColor: t.border }}>
         {record
           ? laneTitle("RECORDS REFERENCING THIS RECORD", "Incoming Relationships", "Records with a lookup pointing to this record, and child records related to it", "left")
           : laneTitle("OBJECTS REFERENCING THIS OBJECT", "Incoming Relationships", "Objects with a Lookup or Master-Detail field pointing to this object", "left")}
@@ -440,7 +449,7 @@ function Inner({ nodes, edges, view: suppliedView, kind = "Object", centerNodeKe
         </svg>
       </Box>
 
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ px: 2, py: 0.75, bgcolor: t.surface, borderTop: "1px solid", borderColor: t.border }}>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ flexShrink: 0, px: 2, py: 0.25, bgcolor: t.surface, borderTop: "1px solid", borderColor: t.border }}>
         <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap">
           {legend.map((l) => (
             <Stack key={l.label} direction="row" spacing={0.75} alignItems="center">

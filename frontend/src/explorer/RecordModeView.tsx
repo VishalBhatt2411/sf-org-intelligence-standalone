@@ -65,7 +65,7 @@ export function RecordModeView({ connectionId, summary, dark, instanceUrl }: Rec
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-      <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap" sx={{ px: { xs: 2, md: 3 }, py: 1.25, borderBottom: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}>
+      <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap" sx={{ flexShrink: 0, px: { xs: 2, md: 3 }, py: 0.75, borderBottom: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}>
         {object ? (
           <>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 1.25, py: 0.5, borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
@@ -108,7 +108,7 @@ export function RecordModeView({ connectionId, summary, dark, instanceUrl }: Rec
           <ReadyToMap lens="record" />
         ) : (
           <>
-            <Box sx={{ position: "relative", flex: 3, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", p: { xs: 1, md: 2 }, gap: 1 }}>
+            <Box sx={{ position: "relative", flex: 3, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", p: 1, gap: 1 }}>
               {fragment.isError && (
                 <Alert severity="error" action={<Button size="small" color="inherit" onClick={() => void fragment.refetch()}>Retry</Button>}>
                   <strong>Couldn't load that record.</strong> {errorMessage(fragment.error)}

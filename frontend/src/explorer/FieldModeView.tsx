@@ -187,7 +187,7 @@ export function FieldModeView({ connectionId, summary, dark, instanceUrl = null,
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-      <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap" sx={{ px: { xs: 2, md: 3 }, py: 1.25, borderBottom: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}>
+      <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap" sx={{ flexShrink: 0, px: { xs: 2, md: 3 }, py: 0.75, borderBottom: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}>
         {pickedObject ? (
           <>
             <Box sx={ribbon} data-id="field-mode-object-banner">
@@ -248,7 +248,7 @@ export function FieldModeView({ connectionId, summary, dark, instanceUrl = null,
           <ReadyToMap lens="field" />
         ) : (
           <>
-            <Box sx={{ position: "relative", flex: 3, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", p: { xs: 1, md: 2 }, gap: 1 }}>
+            <Box sx={{ position: "relative", flex: 3, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", p: 1, gap: 1 }}>
               {rootError && (
                 <Alert severity="error" action={<Button size="small" color="inherit" onClick={() => void ex.expand(rootKey)}>Retry</Button>}>
                   <strong>Couldn't load that part of the graph.</strong> {rootError}

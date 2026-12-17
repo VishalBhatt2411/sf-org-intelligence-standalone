@@ -26,9 +26,19 @@ import {
   Divider,
   InputBase,
   Chip,
+  Tooltip,
 } from "@mui/material";
+import type { ReactNode } from "react";
+import AccountTreeRoundedIcon from "@mui/icons-material/AccountTreeRounded";
+import BugReportRoundedIcon from "@mui/icons-material/BugReportRounded";
+import DashboardRoundedIcon from "@mui/icons-material/DashboardRounded";
+import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
+import MenuOpenRoundedIcon from "@mui/icons-material/MenuOpenRounded";
 import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
+import MonitorHeartRoundedIcon from "@mui/icons-material/MonitorHeartRounded";
 import MoreVertRoundedIcon from "@mui/icons-material/MoreVertRounded";
+import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
+import WidgetsRoundedIcon from "@mui/icons-material/WidgetsRounded";
 import { api, ComponentUsage, Finding, OrgInfo, Scan, ScheduleFrequency, Session } from "./api/client";
 import { ConnectPage } from "./pages/ConnectPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -41,6 +51,27 @@ import { SEVERITY_COLOR } from "./severity";
 import { useToast } from "./toast";
 
 const DRAWER_WIDTH = 240;
+// Icon-only rail: leaves the Graph Explorer canvas the width the sidebar would have taken.
+const RAIL_WIDTH = 68;
+// Remembers an explicit expand/collapse choice; without one the rail auto-collapses on the Graph Explorer.
+const NAV_PREF_KEY = "sfTechDebt.navCollapsed";
+
+function readNavPref(): boolean | null {
+  try {
+    const v = localStorage.getItem(NAV_PREF_KEY);
+    return v === "1" ? true : v === "0" ? false : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeNavPref(collapsed: boolean) {
+  try {
+    localStorage.setItem(NAV_PREF_KEY, collapsed ? "1" : "0");
+  } catch {
+    // Storage can be blocked; the preference just won't persist.
+  }
+}
 
 function BrandMark() {
   return (
@@ -223,7 +254,7 @@ function ScheduleDialog({ connectionId, open, onClose }: { connectionId: string;
 
 // Bottom-of-sidebar account row: avatar + username + an options menu (Org Info /
 // Scan Schedule / Logout), mirroring the reference template's SideMenu account row.
-function OrgMenu({ connectionId, onLoggedOut }: { connectionId: string; onLoggedOut: () => void }) {
+function OrgMenu({ connectionId, onLoggedOut, collapsed = false }: { connectionId: string; onLoggedOut: () => void; collapsed?: boolean }) {
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [orgInfoOpen, setOrgInfoOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -246,27 +277,39 @@ function OrgMenu({ connectionId, onLoggedOut }: { connectionId: string; onLogged
 
   return (
     <>
-      <Stack
-        direction="row"
-        spacing={1.25}
-        alignItems="center"
-        sx={{ p: 2, borderTop: "1px solid", borderColor: "rgba(255,255,255,0.08)" }}
-      >
-        <Avatar sx={{ width: 34, height: 34, bgcolor: "primary.dark", fontSize: 14, fontWeight: 500 }}>
-          {username.slice(0, 1).toUpperCase()}
-        </Avatar>
-        <Box sx={{ minWidth: 0, flexGrow: 1 }}>
-          <Typography variant="body2" noWrap sx={{ color: "#fff" }}>
-            {username}
-          </Typography>
-          <Typography variant="caption" noWrap sx={{ display: "block", color: "#57C389" }}>
-            Connected org
-          </Typography>
-        </Box>
-        <IconButton size="small" onClick={(e) => setAnchorEl(e.currentTarget)} sx={{ color: "#8C97A8" }}>
-          <MoreVertRoundedIcon fontSize="small" />
-        </IconButton>
-      </Stack>
+      {collapsed ? (
+        <Stack alignItems="center" sx={{ py: 1.5, borderTop: "1px solid", borderColor: "rgba(255,255,255,0.08)" }}>
+          <Tooltip title={`${username} — account menu`} placement="right">
+            <IconButton aria-label="Account menu" onClick={(e) => setAnchorEl(e.currentTarget)} sx={{ p: 0.5 }}>
+              <Avatar sx={{ width: 34, height: 34, bgcolor: "primary.dark", fontSize: 14, fontWeight: 500 }}>
+                {username.slice(0, 1).toUpperCase()}
+              </Avatar>
+            </IconButton>
+          </Tooltip>
+        </Stack>
+      ) : (
+        <Stack
+          direction="row"
+          spacing={1.25}
+          alignItems="center"
+          sx={{ p: 2, borderTop: "1px solid", borderColor: "rgba(255,255,255,0.08)" }}
+        >
+          <Avatar sx={{ width: 34, height: 34, bgcolor: "primary.dark", fontSize: 14, fontWeight: 500 }}>
+            {username.slice(0, 1).toUpperCase()}
+          </Avatar>
+          <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+            <Typography variant="body2" noWrap sx={{ color: "#fff" }}>
+              {username}
+            </Typography>
+            <Typography variant="caption" noWrap sx={{ display: "block", color: "#57C389" }}>
+              Connected org
+            </Typography>
+          </Box>
+          <IconButton size="small" aria-label="Account menu" onClick={(e) => setAnchorEl(e.currentTarget)} sx={{ color: "#8C97A8" }}>
+            <MoreVertRoundedIcon fontSize="small" />
+          </IconButton>
+        </Stack>
+      )}
       <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={() => setAnchorEl(null)}>
         <MenuItem
           onClick={() => {
@@ -465,12 +508,12 @@ function GlobalSearch({
 
 type Tab = "dashboard" | "findings" | "components" | "explorer" | "health" | "history";
 
-const NAV_ITEMS: { value: Tab; label: string }[] = [
-  { value: "dashboard", label: "Dashboard" },
-  { value: "findings", label: "Findings" },
-  { value: "components", label: "Components" },
-  { value: "explorer", label: "Graph Explorer" },
-  { value: "health", label: "Org Health" },
+const NAV_ITEMS: { value: Tab; label: string; icon: ReactNode }[] = [
+  { value: "dashboard", label: "Dashboard", icon: <DashboardRoundedIcon fontSize="small" /> },
+  { value: "findings", label: "Findings", icon: <BugReportRoundedIcon fontSize="small" /> },
+  { value: "components", label: "Components", icon: <WidgetsRoundedIcon fontSize="small" /> },
+  { value: "explorer", label: "Graph Explorer", icon: <AccountTreeRoundedIcon fontSize="small" /> },
+  { value: "health", label: "Org Health", icon: <MonitorHeartRoundedIcon fontSize="small" /> },
 ];
 
 function totalComponentCount(u: ComponentUsage) {
@@ -493,6 +536,66 @@ function abbreviateCount(n: number) {
   return n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(n);
 }
 
+// One sidebar row. Expanded: dot + label + optional count. Collapsed: icon only, with the label as a tooltip.
+function NavRow({
+  label,
+  icon,
+  selected,
+  collapsed,
+  count,
+  onClick,
+}: {
+  label: string;
+  icon: ReactNode;
+  selected: boolean;
+  collapsed: boolean;
+  count?: string;
+  onClick: () => void;
+}) {
+  const button = (
+    <ListItemButton
+      selected={selected}
+      onClick={onClick}
+      aria-label={collapsed ? label : undefined}
+      sx={{
+        color: selected ? "#fff" : "#BCC5D1",
+        justifyContent: collapsed ? "center" : "space-between",
+        px: collapsed ? 0 : undefined,
+        "&.Mui-selected": { bgcolor: "rgba(255,255,255,0.09)" },
+        "&.Mui-selected:hover": { bgcolor: "rgba(255,255,255,0.09)" },
+        "&:hover": { bgcolor: "rgba(255,255,255,0.05)" },
+      }}
+    >
+      {collapsed ? (
+        <Box sx={{ display: "flex", color: selected ? "primary.light" : "inherit" }}>{icon}</Box>
+      ) : (
+        <>
+          <Stack direction="row" alignItems="center" spacing={1.25}>
+            <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: selected ? "primary.light" : "#454E5C", flexShrink: 0 }} />
+            <ListItemText primary={label} />
+          </Stack>
+          {count && (
+            <Typography variant="caption" sx={{ color: "#8C97A8", fontVariantNumeric: "tabular-nums" }}>
+              {count}
+            </Typography>
+          )}
+        </>
+      )}
+    </ListItemButton>
+  );
+  return (
+    <ListItem disablePadding sx={{ mb: 0.5 }}>
+      {collapsed ? (
+        <Tooltip title={count ? `${label} (${count})` : label} placement="right">
+          {button}
+        </Tooltip>
+      ) : (
+        button
+      )}
+    </ListItem>
+  );
+}
+
 function SideNavContent({
   tab,
   onSelect,
@@ -500,6 +603,8 @@ function SideNavContent({
   onLoggedOut,
   findingsCount,
   componentsCount,
+  collapsed = false,
+  onToggleCollapsed,
 }: {
   tab: Tab;
   onSelect: (t: Tab) => void;
@@ -507,121 +612,79 @@ function SideNavContent({
   onLoggedOut: () => void;
   findingsCount?: number;
   componentsCount?: number;
+  // Icon-rail mode; only the desktop drawer ever passes it.
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }) {
   const notify = useToast();
   const navCount: Partial<Record<Tab, string>> = {
     findings: findingsCount != null ? String(findingsCount) : undefined,
     components: componentsCount != null ? abbreviateCount(componentsCount) : undefined,
   };
+  const sectionLabel = (text: string) =>
+    collapsed ? (
+      <Divider sx={{ borderColor: "rgba(255,255,255,0.08)", mx: 2, my: 1 }} />
+    ) : (
+      <Typography variant="caption" sx={{ display: "block", px: 2.25, pt: 1, pb: 1, letterSpacing: 1, fontSize: 10.5, color: "#5E6878" }}>
+        {text}
+      </Typography>
+    );
   return (
     <Box sx={{ height: "100%", display: "flex", flexDirection: "column" }}>
-      <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, p: 2 }}>
-        <BrandMark />
-        <Box sx={{ minWidth: 0 }}>
-          <Typography
-            variant="subtitle1"
-            sx={{ lineHeight: 1.2, color: "#fff" }}
-            noWrap
-          >
-            Tech Debt AI
-          </Typography>
-          <Typography variant="caption" noWrap sx={{ display: "block", color: "#8C97A8" }}>
-            Salesforce org health
-          </Typography>
+      {collapsed ? (
+        <Stack alignItems="center" spacing={1} sx={{ py: 1.5 }}>
+          <BrandMark />
+          {onToggleCollapsed && (
+            <Tooltip title="Expand sidebar" placement="right">
+              <IconButton size="small" aria-label="Expand sidebar" onClick={onToggleCollapsed} sx={{ color: "#8C97A8", transform: "scaleX(-1)" }}>
+                <MenuOpenRoundedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )}
+        </Stack>
+      ) : (
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, p: 2 }}>
+          <BrandMark />
+          <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+            <Typography variant="subtitle1" sx={{ lineHeight: 1.2, color: "#fff" }} noWrap>
+              Org Intelligence
+            </Typography>
+            <Typography variant="caption" noWrap sx={{ display: "block", color: "#8C97A8" }}>
+              Salesforce org health
+            </Typography>
+          </Box>
+          {onToggleCollapsed && (
+            <Tooltip title="Collapse sidebar">
+              <IconButton size="small" aria-label="Collapse sidebar" onClick={onToggleCollapsed} sx={{ color: "#8C97A8" }}>
+                <MenuOpenRoundedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )}
         </Box>
-      </Box>
+      )}
       <Divider sx={{ borderColor: "rgba(255,255,255,0.08)" }} />
-      <Box sx={{ flexGrow: 1, overflowY: "auto", py: 1 }}>
-        <Typography
-          variant="caption"
-          sx={{ display: "block", px: 2.25, pt: 1, pb: 1, letterSpacing: 1, fontSize: 10.5, color: "#5E6878" }}
-        >
-          MONITOR
-        </Typography>
+      <Box sx={{ flexGrow: 1, overflowY: "auto", overflowX: "hidden", py: 1 }}>
+        {sectionLabel("MONITOR")}
         <List sx={{ px: 1 }}>
-          {NAV_ITEMS.map((item) => {
-            const selected = tab === item.value;
-            return (
-              <ListItem key={item.value} disablePadding sx={{ mb: 0.5 }}>
-                <ListItemButton
-                  selected={selected}
-                  onClick={() => onSelect(item.value)}
-                  sx={{
-                    color: selected ? "#fff" : "#BCC5D1",
-                    justifyContent: "space-between",
-                    "&.Mui-selected": { bgcolor: "rgba(255,255,255,0.09)" },
-                    "&.Mui-selected:hover": { bgcolor: "rgba(255,255,255,0.09)" },
-                    "&:hover": { bgcolor: "rgba(255,255,255,0.05)" },
-                  }}
-                >
-                  <Stack direction="row" alignItems="center" spacing={1.25}>
-                    <Box
-                      sx={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: "50%",
-                        bgcolor: selected ? "primary.light" : "#454E5C",
-                        flexShrink: 0,
-                      }}
-                    />
-                    <ListItemText primary={item.label} />
-                  </Stack>
-                  {navCount[item.value] && (
-                    <Typography variant="caption" sx={{ color: "#8C97A8", fontVariantNumeric: "tabular-nums" }}>
-                      {navCount[item.value]}
-                    </Typography>
-                  )}
-                </ListItemButton>
-              </ListItem>
-            );
-          })}
+          {NAV_ITEMS.map((item) => (
+            <NavRow
+              key={item.value}
+              label={item.label}
+              icon={item.icon}
+              selected={tab === item.value}
+              collapsed={collapsed}
+              count={navCount[item.value]}
+              onClick={() => onSelect(item.value)}
+            />
+          ))}
         </List>
-        <Typography
-          variant="caption"
-          sx={{ display: "block", px: 2.25, pt: 2, pb: 1, letterSpacing: 1, fontSize: 10.5, color: "#5E6878" }}
-        >
-          WORKSPACE
-        </Typography>
+        {sectionLabel("WORKSPACE")}
         <List sx={{ px: 1 }}>
-          <ListItem disablePadding sx={{ mb: 0.5 }}>
-            <ListItemButton
-              selected={tab === "history"}
-              onClick={() => onSelect("history")}
-              sx={{
-                color: tab === "history" ? "#fff" : "#BCC5D1",
-                "&.Mui-selected": { bgcolor: "rgba(255,255,255,0.09)" },
-                "&.Mui-selected:hover": { bgcolor: "rgba(255,255,255,0.09)" },
-                "&:hover": { bgcolor: "rgba(255,255,255,0.05)" },
-              }}
-            >
-              <Stack direction="row" alignItems="center" spacing={1.25}>
-                <Box
-                  sx={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: "50%",
-                    bgcolor: tab === "history" ? "primary.light" : "#454E5C",
-                    flexShrink: 0,
-                  }}
-                />
-                <ListItemText primary="Scan history" />
-              </Stack>
-            </ListItemButton>
-          </ListItem>
-          <ListItem disablePadding sx={{ mb: 0.5 }}>
-            <ListItemButton
-              onClick={() => notify("Settings isn't built yet")}
-              sx={{ color: "#BCC5D1", "&:hover": { bgcolor: "rgba(255,255,255,0.05)" } }}
-            >
-              <Stack direction="row" alignItems="center" spacing={1.25}>
-                <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: "#454E5C", flexShrink: 0 }} />
-                <ListItemText primary="Settings" />
-              </Stack>
-            </ListItemButton>
-          </ListItem>
+          <NavRow label="Scan history" icon={<HistoryRoundedIcon fontSize="small" />} selected={tab === "history"} collapsed={collapsed} onClick={() => onSelect("history")} />
+          <NavRow label="Settings" icon={<SettingsRoundedIcon fontSize="small" />} selected={false} collapsed={collapsed} onClick={() => notify("Settings isn't built yet")} />
         </List>
       </Box>
-      <OrgMenu connectionId={connectionId} onLoggedOut={onLoggedOut} />
+      <OrgMenu connectionId={connectionId} onLoggedOut={onLoggedOut} collapsed={collapsed} />
     </Box>
   );
 }
@@ -635,6 +698,8 @@ function SideNav({
   onMobileClose,
   findingsCount,
   componentsCount,
+  collapsed,
+  onToggleCollapsed,
 }: {
   tab: Tab;
   onSelect: (t: Tab) => void;
@@ -644,20 +709,29 @@ function SideNav({
   onMobileClose: () => void;
   findingsCount?: number;
   componentsCount?: number;
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
 }) {
+  const width = collapsed ? RAIL_WIDTH : DRAWER_WIDTH;
   const paperSx = {
-    width: DRAWER_WIDTH,
     boxSizing: "border-box" as const,
     bgcolor: "#11151B",
     color: "#D8DEE7",
     borderRight: "none",
+    overflowX: "hidden" as const,
   };
 
   return (
     <>
       <Drawer
         variant="permanent"
-        sx={{ width: DRAWER_WIDTH, flexShrink: 0, display: { xs: "none", md: "block" }, "& .MuiDrawer-paper": paperSx }}
+        sx={{
+          width,
+          flexShrink: 0,
+          display: { xs: "none", md: "block" },
+          transition: (theme) => theme.transitions.create("width", { duration: theme.transitions.duration.shorter }),
+          "& .MuiDrawer-paper": { ...paperSx, width, transition: (theme) => theme.transitions.create("width", { duration: theme.transitions.duration.shorter }) },
+        }}
       >
         <SideNavContent
           tab={tab}
@@ -666,6 +740,8 @@ function SideNav({
           onLoggedOut={onLoggedOut}
           findingsCount={findingsCount}
           componentsCount={componentsCount}
+          collapsed={collapsed}
+          onToggleCollapsed={onToggleCollapsed}
         />
       </Drawer>
       <Drawer
@@ -673,7 +749,7 @@ function SideNav({
         open={mobileOpen}
         onClose={onMobileClose}
         ModalProps={{ keepMounted: true }}
-        sx={{ display: { xs: "block", md: "none" }, "& .MuiDrawer-paper": paperSx }}
+        sx={{ display: { xs: "block", md: "none" }, "& .MuiDrawer-paper": { ...paperSx, width: DRAWER_WIDTH } }}
       >
         <SideNavContent
           tab={tab}
@@ -700,7 +776,7 @@ function MobileTopBar({ onMenuClick }: { onMenuClick: () => void }) {
         </IconButton>
         <BrandMark />
         <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-          Tech Debt AI
+          Org Intelligence
         </Typography>
       </Toolbar>
     </AppBar>
@@ -733,6 +809,9 @@ function AuthedApp() {
   const [findingsFilter, setFindingsFilter] = useState<FindingsFilter | undefined>(undefined);
   const [componentsSearch, setComponentsSearch] = useState<string | undefined>(undefined);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  // null = no explicit choice yet: the rail is collapsed on the Graph Explorer (the canvas needs the width)
+  // and expanded elsewhere. Once the user toggles it, their choice wins everywhere.
+  const [navPref, setNavPref] = useState<boolean | null>(readNavPref);
   const [viewedScanId, setViewedScanId] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const notify = useToast();
@@ -802,6 +881,15 @@ function AuthedApp() {
     return <ConnectPage />;
   }
 
+  const navCollapsed = navPref ?? tab === "explorer";
+  const toggleNav = () => {
+    setNavPref(!navCollapsed);
+    writeNavPref(!navCollapsed);
+  };
+  // The explorer is a full-height workspace: it fills the viewport under a slim top bar and scrolls internally,
+  // instead of sitting in a scrolling page under a tall header.
+  const fullBleed = tab === "explorer" && !runScan.isPending;
+
   return (
     <Box sx={{ display: "flex", minHeight: "100vh", bgcolor: "background.default" }}>
       {effectiveConnectionId && (
@@ -819,21 +907,32 @@ function AuthedApp() {
             }}
             mobileOpen={mobileNavOpen}
             onMobileClose={() => setMobileNavOpen(false)}
+            collapsed={navCollapsed}
+            onToggleCollapsed={toggleNav}
             findingsCount={findingsCache.data?.length}
             componentsCount={componentsCache.data && totalComponentCount(componentsCache.data)}
           />
         </>
       )}
 
-      <Box component="main" sx={{ flexGrow: 1, minWidth: 0, mt: { xs: 7, md: 0 } }}>
+      <Box
+        component="main"
+        sx={{
+          flexGrow: 1,
+          minWidth: 0,
+          mt: { xs: 7, md: 0 },
+          ...(fullBleed && { display: "flex", flexDirection: "column", height: { xs: "calc(100vh - 56px)", md: "100vh" }, overflow: "hidden" }),
+        }}
+      >
         {effectiveConnectionId && (
           <Stack
             direction="row"
             sx={{
               alignItems: "center",
               justifyContent: "space-between",
-              px: { xs: 3, md: 4 },
-              py: 2.5,
+              flexShrink: 0,
+              px: { xs: fullBleed ? 2 : 3, md: fullBleed ? 3 : 4 },
+              py: fullBleed ? 1 : 2.5,
               position: "sticky",
               top: 0,
               zIndex: 5,

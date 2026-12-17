@@ -5,18 +5,19 @@ const fmt = (n: number) => n.toLocaleString();
 
 // What the last scan could and could not read, in plain words, so a sparse graph is never mistaken for a
 // small org.
-export function CoverageBanner({ summary }: { summary: GraphSummary }) {
+// `compact` drops the outer margins so the banner fits in a toolbar row.
+export function CoverageBanner({ summary, compact = false }: { summary: GraphSummary; compact?: boolean }) {
   if (summary.coverage === "none") return null;
   if (summary.coverage === "complete") {
     return summary.lastScan?.finishedAt ? (
-      <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 2 }}>
+      <Typography variant="caption" color="text.secondary" display="block" noWrap={compact} sx={{ mb: compact ? 0 : 2 }}>
         Built from the scan finished {new Date(summary.lastScan.finishedAt).toLocaleString()}.
       </Typography>
     ) : null;
   }
   const gaps = summary.stages.filter((s) => s.coverage && s.coverage !== "complete");
   return (
-    <Alert severity="warning" sx={{ mb: 2 }}>
+    <Alert severity="warning" sx={{ mb: compact ? 0 : 2, ...(compact && { py: 0, mt: 0.5 }) }}>
       <strong>{summary.coverage === "degraded" ? "Some parts of the org could not be read." : "Some parts of the org were only partly read."}</strong>{" "}
       Relationships involving them may be missing.
       {gaps.length > 0 && (

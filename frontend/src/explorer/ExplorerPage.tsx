@@ -103,29 +103,31 @@ export function ExplorerPage({ connectionId, initialNodeKey = null, onInitialNod
   const pendingFor = (l: Lens) => (pending?.lens === l ? pending.node : null);
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", height: { xs: "calc(100vh - 120px)", md: "calc(100vh - 74px)" }, minHeight: 520 }}>
-      <Box sx={{ px: { xs: 2, md: 3 }, pt: 1.5, bgcolor: "background.paper", borderBottom: "1px solid", borderColor: "divider" }}>
-        <Box sx={{ display: "flex", alignItems: "flex-start", gap: 2 }}>
-          <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-            <Typography variant="overline" color="text.secondary" sx={{ letterSpacing: 1 }}>
-              Analysis workspace
-            </Typography>
-            <Typography variant="h6" component="h1" sx={{ lineHeight: 1.25 }}>
-              Choose a lens, then anchor the graph
-            </Typography>
-          </Box>
+    // Fills whatever the app shell leaves (a flex column in App.tsx), so the canvas gets the rest of the viewport.
+    <Box sx={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+      {/* One slim row: the lens tabs (the "Analyze" choice), when the graph was built, and the canvas theme. */}
+      <Box sx={{ flexShrink: 0, px: { xs: 2, md: 3 }, bgcolor: "background.paper", borderBottom: "1px solid", borderColor: "divider" }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 2, minWidth: 0 }}>
+          <Typography variant="overline" color="text.secondary" sx={{ letterSpacing: 1, display: { xs: "none", sm: "block" }, flexShrink: 0 }}>
+            Analyze
+          </Typography>
+          <Tabs value={lens} onChange={(_, v: Lens) => setLens(v)} aria-label="Analyze" sx={{ minHeight: 36, flexShrink: 0, "& .MuiTab-root": { minHeight: 36, py: 0, textTransform: "none", fontWeight: 600 } }}>
+            <Tab value="object" label="Object" />
+            <Tab value="field" label="Field" />
+            <Tab value="record" label="Record" />
+          </Tabs>
+          <Box sx={{ flexGrow: 1, minWidth: 0, display: "flex", justifyContent: "flex-end" }}>{data.coverage === "complete" && <CoverageBanner summary={data} compact />}</Box>
           <Tooltip title={dark ? "Light canvas" : "Dark canvas"}>
             <IconButton size="small" onClick={toggleDark} aria-label="Toggle dark canvas">
               {dark ? <LightModeRoundedIcon fontSize="small" /> : <DarkModeRoundedIcon fontSize="small" />}
             </IconButton>
           </Tooltip>
         </Box>
-        <CoverageBanner summary={data} />
-        <Tabs value={lens} onChange={(_, v: Lens) => setLens(v)} aria-label="Analyze" sx={{ minHeight: 40, "& .MuiTab-root": { minHeight: 40, textTransform: "none", fontWeight: 600 } }}>
-          <Tab value="object" label="Object" />
-          <Tab value="field" label="Field" />
-          <Tab value="record" label="Record" />
-        </Tabs>
+        {data.coverage !== "complete" && (
+          <Box sx={{ pb: 1 }}>
+            <CoverageBanner summary={data} compact />
+          </Box>
+        )}
       </Box>
 
       {/* All lenses stay mounted so each keeps its own state when the tab changes. */}

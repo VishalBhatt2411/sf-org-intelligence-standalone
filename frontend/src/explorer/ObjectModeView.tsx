@@ -97,7 +97,7 @@ export function ObjectModeView({ connectionId, summary, dark, instanceUrl, pendi
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-      <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap" sx={{ px: { xs: 2, md: 3 }, py: 1.25, borderBottom: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}>
+      <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap" sx={{ flexShrink: 0, px: { xs: 2, md: 3 }, py: 0.75, borderBottom: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}>
         <AnchorSearch api={api} connectionId={connectionId} typeKey={objectTypeKey ?? ""} label="Choose an object" placeholder="Search objects…" typeLabel="Object" disabled={!objectTypeKey} onPick={ex.focus} anchoredLabel={rootNode?.label ?? null} />
         <Breadcrumbs maxItems={5} separator="›" sx={{ flexGrow: 1, minWidth: 0, fontSize: 13 }}>
           <Link component="button" underline="hover" color="text.secondary" onClick={ex.clear} sx={{ fontSize: 13 }}>
@@ -122,7 +122,7 @@ export function ObjectModeView({ connectionId, summary, dark, instanceUrl, pendi
           <ReadyToMap lens="object" />
         ) : (
           <>
-            <Box sx={{ position: "relative", flex: 3, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", p: { xs: 1, md: 2 }, gap: 1 }}>
+            <Box sx={{ position: "relative", flex: 3, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", p: 1, gap: 1 }}>
               {rootError && (
                 <Alert severity="error" action={<Button size="small" color="inherit" onClick={() => void ex.expand(rootKey)}>Retry</Button>}>
                   <strong>Couldn't load that part of the graph.</strong> {rootError}
