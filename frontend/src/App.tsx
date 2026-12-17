@@ -75,23 +75,7 @@ function writeNavPref(collapsed: boolean) {
 
 function BrandMark() {
   return (
-    <Box
-      sx={{
-        width: 34,
-        height: 34,
-        flexShrink: 0,
-        borderRadius: "10px",
-        background: "linear-gradient(150deg, #5C7BF7, #7A4FE0)",
-        color: "#fff",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        fontSize: 15,
-        fontWeight: 500,
-      }}
-    >
-      td
-    </Box>
+    <Box component="img" src="/logo.svg" alt="Org Intelligence" sx={{ width: 38, height: 32, flexShrink: 0, objectFit: "contain" }} />
   );
 }
 

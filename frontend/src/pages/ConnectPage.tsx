@@ -17,24 +17,7 @@ export function ConnectPage() {
       }}
     >
       <Paper sx={{ p: 5, maxWidth: 460, width: "100%", textAlign: "center" }}>
-        <Box
-          sx={{
-            width: 56,
-            height: 56,
-            mx: "auto",
-            mb: 3,
-            borderRadius: "16px",
-            background: "linear-gradient(150deg, #5C7BF7, #7A4FE0)",
-            color: "#fff",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontSize: 22,
-            fontWeight: 500,
-          }}
-        >
-          td
-        </Box>
+        <Box component="img" src="/logo.svg" alt="Org Intelligence" sx={{ display: "block", width: 112, mx: "auto", mb: 2 }} />
         <Typography variant="overline" color="text.secondary" sx={{ letterSpacing: 1 }}>
           for Salesforce
         </Typography>

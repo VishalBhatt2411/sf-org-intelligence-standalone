@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="70 150 1100 880" role="img" aria-label="Org Intelligence">
+  <defs>
+    <linearGradient id="cloud" gradientUnits="userSpaceOnUse" x1="260" y1="230" x2="900" y2="980">
+      <stop offset="0" stop-color="#0DB4FF"/>
+      <stop offset="0.55" stop-color="#0585F5"/>
+      <stop offset="1" stop-color="#0058D6"/>
+    </linearGradient>
+    <linearGradient id="lens" gradientUnits="userSpaceOnUse" x1="560" y1="470" x2="760" y2="740">
+      <stop offset="0" stop-color="#0AA0F5"/>
+      <stop offset="1" stop-color="#0063DD"/>
+    </linearGradient>
+    <linearGradient id="ray" gradientUnits="userSpaceOnUse" x1="930" y1="220" x2="1140" y2="470">
+      <stop offset="0" stop-color="#0DB4FF"/>
+      <stop offset="1" stop-color="#0585F5"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#00419E" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <g fill="url(#cloud)">
+    <circle cx="440" cy="460" r="250"/>
+    <circle cx="740" cy="480" r="205"/>
+    <circle cx="880" cy="680" r="225"/>
+    <circle cx="260" cy="670" r="170"/>
+    <circle cx="545" cy="735" r="250"/>
+    <rect x="260" y="470" width="620" height="260"/>
+  </g>
+  <g filter="url(#soft)">
+    <circle cx="654" cy="597" r="232" fill="#fff"/>
+    <path d="M815 765 L915 850" stroke="#fff" stroke-width="72" stroke-linecap="round" fill="none"/>
+  </g>
+  <circle cx="654" cy="597" r="170" fill="url(#lens)"/>
+  <path d="M532 585 C540 530 580 495 632 485" stroke="#BDE5FB" stroke-width="28" stroke-linecap="round" fill="none"/>
+  <g stroke="url(#ray)" stroke-width="54" stroke-linecap="round" fill="none">
+    <path d="M960 240 L942 318"/>
+    <path d="M1086 318 L1014 378"/>
+    <path d="M1054 456 L1128 456"/>
+  </g>
+</svg>
