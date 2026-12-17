@@ -228,7 +228,7 @@ the backend under a process manager such as systemd or pm2.
 | Browser console shows CORS errors | `FRONTEND_URL` must equal the browser's address exactly (scheme, host, no trailing slash) |
 | Salesforce error `invalid_client_id` or `redirect_uri_mismatch` | Wrong key, or `SF_CALLBACK_URL` differs from the Connected App's callback. A new Connected App may need a few minutes |
 | Salesforce error `OAUTH_APPROVAL_ERROR_GENERIC` or "not approved" | The user is not permitted by the Connected App's policies; assign them access |
-| "Salesforce connection no longer exists" or 401s | Someone connected again, which replaces the single connection. Sign in again |
+| "Salesforce connection no longer exists" or 401s | Someone connected a different org (or logged out), which replaces the single connection. Sign in again |
 | Rate-limit errors, or everyone treated as one client | Set `TRUST_PROXY=1` when behind one reverse proxy |
 | Graph Explorer says "Nothing to explore yet" | No scan has finished for this connection (a new connection starts empty). Run a scan |
 
@@ -238,8 +238,11 @@ There are no separate app accounts. Signing in **is** the Salesforce OAuth login
 and a signed session cookie (7 days, HttpOnly) whose payload identifies that connection. Every API route requires it
 except `/health`, `/health/ready` and the sign-in routes under `/auth`, and any other connection id answers 404.
 
-There is one shared organisation record and one Salesforce connection at a time. Connecting again, as anyone, replaces
-the connection and ends other people's sessions (they get "connection no longer exists" until they sign in again).
+There is one shared organisation record and one Salesforce connection at a time. Signing in again to the **same**
+Salesforce org only refreshes the tokens: the connection, its scans, findings, graph and health data are kept and
+existing sessions stay valid. Signing in to a **different** org replaces the connection, deletes the previous org's
+data, and ends other people's sessions (they get "connection no longer exists" until they sign in again). Logging out
+deletes the connection and its data.
 
 ## Graph Explorer and Org Health
 

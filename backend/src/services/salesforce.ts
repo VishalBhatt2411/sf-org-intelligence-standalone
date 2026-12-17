@@ -68,19 +68,39 @@ export async function handleOAuthCallback(code: string, env: SfEnv) {
   const organizationId = await getDefaultOrganizationId();
   const identity = await conn.identity();
 
-  // Single connection per org — otherwise old rows (with still-live tokens) linger
-  // after logout, and the frontend's stale-scan fallback reconnects using them.
-  await prisma.salesforceConnection.deleteMany({ where: { organizationId } });
+  const fresh = {
+    instanceUrl: conn.instanceUrl,
+    username: identity.username,
+    accessToken: encrypt(conn.accessToken!),
+    loginUrl: LOGIN_URLS[env],
+  };
+  const refreshToken = (conn as any).refreshToken as string | undefined;
 
+  // Signing back in to the SAME Salesforce org keeps its connection row and only refreshes the tokens, so
+  // the scans, findings, graph and health data (all owned by that row) survive a reconnect or an expired
+  // session. Salesforce may omit the refresh token on a repeat authorization; the stored one is kept then.
+  const existing = await prisma.salesforceConnection.findFirst({
+    where: { organizationId, sfOrgId: identity.organization_id },
+    orderBy: { createdAt: "desc" },
+  });
+  if (existing) {
+    // Single connection per org: drop any other row (a different org, or a stray duplicate) so stale
+    // tokens don't linger after logout and the frontend's stale-scan fallback can't reconnect with them.
+    await prisma.salesforceConnection.deleteMany({ where: { organizationId, id: { not: existing.id } } });
+    return prisma.salesforceConnection.update({
+      where: { id: existing.id },
+      data: { ...fresh, ...(refreshToken ? { refreshToken: encrypt(refreshToken) } : {}) },
+    });
+  }
+
+  // A different org replaces the old connection (and, by cascade, that org's data).
+  await prisma.salesforceConnection.deleteMany({ where: { organizationId } });
   return prisma.salesforceConnection.create({
     data: {
       organizationId,
-      instanceUrl: conn.instanceUrl,
       sfOrgId: identity.organization_id,
-      username: identity.username,
-      accessToken: encrypt(conn.accessToken!),
-      refreshToken: encrypt((conn as any).refreshToken || ""),
-      loginUrl: LOGIN_URLS[env],
+      ...fresh,
+      refreshToken: encrypt(refreshToken || ""),
     },
   });
 }
