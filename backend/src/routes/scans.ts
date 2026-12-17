@@ -1,7 +1,6 @@
 import { Router } from "express";
 import { prisma } from "../prisma";
 import { runScan } from "../services/scanEngine";
-import { runAnalysis, computeHealthScore } from "../analysis";
 import { getComponentUsage } from "../analysis/usageIndex";
 import { buildSetupUrl } from "../services/setupLinks";
 import { explainComponent } from "../services/ai";
@@ -14,8 +13,8 @@ scansRouter.post("/", async (req, res) => {
   if (!connectionId) return res.status(400).json({ error: "connectionId is required" });
 
   try {
+    // runScan assesses the org when the scan completes, so the findings are current when this returns.
     const scanId = await runScan(connectionId);
-    await runAnalysis(scanId);
     res.status(201).json({ scanId });
   } catch (err) {
     console.error("Scan failed:", err);
@@ -30,11 +29,6 @@ scansRouter.get("/", async (req, res) => {
     orderBy: { startedAt: "desc" },
   });
   res.json(scans);
-});
-
-scansRouter.get("/:id/health", async (req, res) => {
-  const health = await computeHealthScore(req.params.id);
-  res.json(health);
 });
 
 scansRouter.get("/:id/components", async (req, res) => {
@@ -72,44 +66,16 @@ scansRouter.get("/:id/export", async (req, res) => {
     if (format === "xlsx") {
       const buffer = await buildExcelReport(req.params.id);
       res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-      res.setHeader("Content-Disposition", 'attachment; filename="tech-debt-report.xlsx"');
+      res.setHeader("Content-Disposition", 'attachment; filename="org-intelligence-report.xlsx"');
       res.send(buffer);
     } else {
       const buffer = await buildPdfReport(req.params.id);
       res.setHeader("Content-Type", "application/pdf");
-      res.setHeader("Content-Disposition", 'attachment; filename="tech-debt-report.pdf"');
+      res.setHeader("Content-Disposition", 'attachment; filename="org-intelligence-report.pdf"');
       res.send(buffer);
     }
   } catch (err) {
     console.error("Report export failed:", err);
     res.status(500).json({ error: "Report export failed" });
   }
-});
-
-const findingKey = (f: { category: string; ruleKey: string; componentType: string; componentName: string }) =>
-  `${f.category}::${f.ruleKey}::${f.componentType}::${f.componentName}`;
-
-scansRouter.get("/:id/diff", async (req, res) => {
-  const scan = await prisma.scan.findUnique({ where: { id: req.params.id } });
-  if (!scan) return res.status(404).json({ error: "Scan not found" });
-
-  const previousScan = await prisma.scan.findFirst({
-    where: { connectionId: scan.connectionId, status: { in: ["completed", "completed_with_errors"] }, startedAt: { lt: scan.startedAt } },
-    orderBy: { startedAt: "desc" },
-  });
-  if (!previousScan) return res.json({ previousScanId: null, newFindings: [], resolvedFindings: [] });
-
-  const [currentFindings, previousFindings] = await Promise.all([
-    prisma.finding.findMany({ where: { scanId: scan.id } }),
-    prisma.finding.findMany({ where: { scanId: previousScan.id } }),
-  ]);
-
-  const previousKeys = new Set(previousFindings.map(findingKey));
-  const currentKeys = new Set(currentFindings.map(findingKey));
-
-  res.json({
-    previousScanId: previousScan.id,
-    newFindings: currentFindings.filter((f) => !previousKeys.has(findingKey(f))),
-    resolvedFindings: previousFindings.filter((f) => !currentKeys.has(findingKey(f))),
-  });
 });

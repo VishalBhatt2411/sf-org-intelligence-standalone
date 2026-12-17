@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Box, Paper, Typography, Chip } from "@mui/material";
-import { api, HealthHistoryPoint, Scan } from "../api/client";
+import { api, Scan } from "../api/client";
 
 const STATUS_COLOR: Record<string, "success" | "warning" | "error" | "default"> = {
   completed: "success",
@@ -8,12 +8,6 @@ const STATUS_COLOR: Record<string, "success" | "warning" | "error" | "default"> 
   running: "warning",
   failed: "error",
 };
-
-function scoreColor(score: number) {
-  if (score >= 75) return "#14854F";
-  if (score >= 50) return "#EE9A12";
-  return "#D93A3F";
-}
 
 export function ScanHistoryPage({
   connectionId,
@@ -29,21 +23,16 @@ export function ScanHistoryPage({
     queryFn: () => api.get<Scan[]>("/scans", { params: { connectionId } }).then((r) => r.data),
   });
 
-  const healthHistory = useQuery({
-    queryKey: ["healthHistory", connectionId],
-    queryFn: () => api.get<HealthHistoryPoint[]>(`/connections/${connectionId}/health-history`).then((r) => r.data),
-  });
-
   if (scans.isLoading) return <Typography sx={{ p: 4 }}>Loading...</Typography>;
 
-  const scoreByScanId = new Map((healthHistory.data ?? []).map((h) => [h.scanId, h.overall]));
   const rows = scans.data ?? [];
 
   return (
     <Box sx={{ p: 4 }}>
       <Paper sx={{ p: 3 }}>
-        <Typography variant="subtitle1" gutterBottom>
-          Scan History
+        <Typography variant="subtitle1">Scan History</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          Open a scan to browse the components it found. The Dashboard, Findings and Org Health always show the latest assessment.
         </Typography>
         {rows.length === 0 ? (
           <Typography color="text.secondary" sx={{ py: 2 }}>
@@ -51,7 +40,6 @@ export function ScanHistoryPage({
           </Typography>
         ) : (
           rows.map((scan, i) => {
-            const score = scoreByScanId.get(scan.id);
             const isActive = scan.id === activeScanId;
             return (
               <Box
@@ -79,14 +67,6 @@ export function ScanHistoryPage({
                     {scan.finishedAt ? `Finished ${new Date(scan.finishedAt).toLocaleTimeString()}` : "In progress"}
                   </Typography>
                 </Box>
-                {score != null && (
-                  <Typography
-                    variant="body2"
-                    sx={{ fontWeight: 700, color: scoreColor(score), minWidth: 32, textAlign: "right" }}
-                  >
-                    {score}
-                  </Typography>
-                )}
                 <Chip
                   size="small"
                   label={scan.status}

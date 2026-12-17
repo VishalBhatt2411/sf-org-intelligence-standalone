@@ -39,15 +39,19 @@ import MonitorHeartRoundedIcon from "@mui/icons-material/MonitorHeartRounded";
 import MoreVertRoundedIcon from "@mui/icons-material/MoreVertRounded";
 import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
 import WidgetsRoundedIcon from "@mui/icons-material/WidgetsRounded";
-import { api, ComponentUsage, Finding, OrgInfo, Scan, ScheduleFrequency, Session } from "./api/client";
+import { api, ComponentUsage, OrgInfo, Scan, ScheduleFrequency, Session } from "./api/client";
+import { ExportReportButton } from "./components/ExportReportButton";
 import { ConnectPage } from "./pages/ConnectPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { FindingsPage, FindingsFilter } from "./pages/FindingsPage";
 import { ComponentsPage } from "./pages/ComponentsPage";
 import { ScanHistoryPage } from "./pages/ScanHistoryPage";
 import { ExplorerPage } from "./explorer/ExplorerPage";
-import { HealthPage } from "./health/HealthPage";
-import { SEVERITY_COLOR } from "./severity";
+import { HealthPage, type HealthTab } from "./health/HealthPage";
+import { healthApi } from "./health/healthApi";
+import { DEFAULT_FILTERS, remediationParams } from "./health/healthFormat";
+import { FindingBadge } from "./health/healthParts";
+import { healthKeys } from "./health/healthQueries";
 import { useToast } from "./toast";
 
 const DRAWER_WIDTH = 240;
@@ -326,19 +330,21 @@ function OrgMenu({ connectionId, onLoggedOut, collapsed = false }: { connectionI
   );
 }
 
-// Searches whatever's already cached under the ["findings", scanId] / ["components",
-// scanId] query keys (the same data Findings/Components pages fetch), so this never
-// issues its own network request beyond what those pages already trigger.
+// Searches findings on the server (debounced, active ones, five at most) and the component list the Components
+// page already fetches under ["components", scanId].
 function GlobalSearch({
+  connectionId,
   scanId,
   onOpenFinding,
   onOpenObject,
 }: {
+  connectionId?: string;
   scanId?: string;
-  onOpenFinding: (finding: Finding) => void;
+  onOpenFinding: (findingId: string) => void;
   onOpenObject: (apiName: string) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [debounced, setDebounced] = useState("");
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -353,10 +359,16 @@ function GlobalSearch({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(query.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  // Both risks and improvements, most severe first.
   const findings = useQuery({
-    queryKey: ["findings", scanId],
-    queryFn: () => api.get<Finding[]>(`/findings?scanId=${scanId}`).then((r) => r.data),
-    enabled: !!scanId,
+    queryKey: ["health", "search", connectionId, debounced],
+    queryFn: () => healthApi(connectionId!).findings(remediationParams({ ...DEFAULT_FILTERS, kind: undefined, search: debounced, limit: 5 })),
+    enabled: !!connectionId && debounced.length > 0,
   });
   const components = useQuery({
     queryKey: ["components", scanId],
@@ -365,11 +377,7 @@ function GlobalSearch({
   });
 
   const q = query.trim().toLowerCase();
-  const findingMatches = q
-    ? (findings.data || []).filter(
-        (f) => f.title.toLowerCase().includes(q) || f.componentName.toLowerCase().includes(q)
-      ).slice(0, 5)
-    : [];
+  const findingMatches = q ? findings.data?.rows ?? [] : [];
   const objectMatches = q
     ? (components.data?.objects || []).filter(
         (o) => o.apiName.toLowerCase().includes(q) || o.label.toLowerCase().includes(q)
@@ -445,12 +453,12 @@ function GlobalSearch({
                     <MenuItem
                       key={f.id}
                       onMouseDown={() => {
-                        onOpenFinding(f);
+                        onOpenFinding(f.id);
                         close();
                       }}
                       sx={{ gap: 1 }}
                     >
-                      <Chip size="small" label={f.severity} color={SEVERITY_COLOR[f.severity]} sx={{ flexShrink: 0 }} />
+                      <FindingBadge kind={f.kind} severity={f.severity} />
                       <Typography variant="body2" noWrap>
                         {f.title}
                       </Typography>
@@ -791,6 +799,7 @@ function AuthedApp() {
   const [connectionId, setConnectionId] = useState(readInitialConnectionId);
   const [tab, setTab] = useState<Tab>("dashboard");
   const [findingsFilter, setFindingsFilter] = useState<FindingsFilter | undefined>(undefined);
+  const [healthTab, setHealthTab] = useState<HealthTab>("overview");
   const [componentsSearch, setComponentsSearch] = useState<string | undefined>(undefined);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   // null = no explicit choice yet: the rail is collapsed on the Graph Explorer (the canvas needs the width)
@@ -810,14 +819,8 @@ function AuthedApp() {
   // Dashboard/Findings/Components until you go back to latest or a new scan finishes.
   const activeScan = (viewedScanId && scans.data?.find((s) => s.id === viewedScanId)) || latestScan;
 
-  // Cache-only reads: reuse whatever DashboardPage/FindingsPage/ComponentsPage have
-  // already fetched under the same query keys for the sidebar nav badges, without
+  // Cache-only read: reuse whatever ComponentsPage has already fetched for the sidebar nav badge, without
   // triggering a fetch of our own.
-  const findingsCache = useQuery({
-    queryKey: ["findings", latestScan?.id],
-    queryFn: () => Promise.resolve<Finding[]>([]),
-    enabled: false,
-  });
   const componentsCache = useQuery({
     queryKey: ["components", latestScan?.id],
     queryFn: () => Promise.resolve<ComponentUsage | undefined>(undefined),
@@ -828,6 +831,15 @@ function AuthedApp() {
   // connectionId, so fall back to that instead of showing "not connected" incorrectly.
   const effectiveConnectionId = connectionId || latestScan?.connectionId || null;
 
+  // The Findings badge is the number of open risks: the same count the Dashboard and the Findings list show,
+  // read from the same cached overview they use.
+  const overview = useQuery({
+    queryKey: healthKeys.overview(effectiveConnectionId ?? ""),
+    queryFn: () => healthApi(effectiveConnectionId!).overview(),
+    enabled: !!effectiveConnectionId,
+  });
+  const openRisks = overview.data?.assessed ? overview.data.findings.activeByKind.risk : undefined;
+
   useEffect(() => {
     if (effectiveConnectionId) localStorage.setItem(CONNECTION_ID_KEY, effectiveConnectionId);
   }, [effectiveConnectionId]);
@@ -836,6 +848,8 @@ function AuthedApp() {
     mutationFn: () => api.post("/scans", { connectionId: effectiveConnectionId }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["scans"] });
+      // A scan ends with a fresh assessment, so everything built from the findings is out of date.
+      queryClient.invalidateQueries({ queryKey: ["health"] });
       setViewedScanId(null);
       notify("Scan complete");
     },
@@ -845,6 +859,11 @@ function AuthedApp() {
   function goToFindings(filter: FindingsFilter) {
     setFindingsFilter(filter);
     setTab("findings");
+  }
+
+  function goToHealth(next: HealthTab) {
+    setHealthTab(next);
+    setTab("health");
   }
 
   function goToComponent(apiName: string) {
@@ -893,7 +912,7 @@ function AuthedApp() {
             onMobileClose={() => setMobileNavOpen(false)}
             collapsed={navCollapsed}
             onToggleCollapsed={toggleNav}
-            findingsCount={findingsCache.data?.length}
+            findingsCount={openRisks}
             componentsCount={componentsCache.data && totalComponentCount(componentsCache.data)}
           />
         </>
@@ -956,17 +975,13 @@ function AuthedApp() {
             </Stack>
             <Stack direction="row" spacing={1.25} alignItems="center">
               <GlobalSearch
+                connectionId={effectiveConnectionId ?? undefined}
                 scanId={activeScan?.id}
-                onOpenFinding={(f) => goToFindings({ search: f.title })}
+                onOpenFinding={(findingId) => goToFindings({ findingId })}
                 onOpenObject={goToComponent}
               />
-              <Button
-                variant="outlined"
-                sx={{ display: { xs: "none", sm: "inline-flex" } }}
-                onClick={() => notify("Export isn't built yet")}
-              >
-                Export report
-              </Button>
+              {/* The Dashboard carries its own export button. */}
+              {tab !== "dashboard" && <ExportReportButton scanId={latestScan?.id ?? null} size="medium" label="Export report" sx={{ display: { xs: "none", sm: "inline-flex" } }} />}
               <Button variant="contained" disabled={runScan.isPending} onClick={() => runScan.mutate()}>
                 {runScan.isPending ? <CircularProgress size={18} color="inherit" /> : "Run Scan"}
               </Button>
@@ -983,7 +998,7 @@ function AuthedApp() {
               activeScanId={activeScan?.id ?? null}
               onViewScan={(scanId) => {
                 setViewedScanId(scanId);
-                setTab("dashboard");
+                setTab("components");
               }}
             />
           )
@@ -993,6 +1008,9 @@ function AuthedApp() {
           effectiveConnectionId && (
             <HealthPage
               connectionId={effectiveConnectionId}
+              tab={healthTab}
+              onTabChange={setHealthTab}
+              onOpenFindings={goToFindings}
               onOpenInExplorer={(nodeKey) => {
                 setExplorerFocus(nodeKey);
                 setTab("explorer");
@@ -1013,7 +1031,7 @@ function AuthedApp() {
           </Box>
         ) : (
           <>
-            {latestScan && activeScan.id !== latestScan.id && (
+            {tab === "components" && latestScan && activeScan.id !== latestScan.id && (
               <Stack
                 direction="row"
                 alignItems="center"
@@ -1021,7 +1039,7 @@ function AuthedApp() {
                 sx={{ px: { xs: 3, md: 4 }, py: 1.5, bgcolor: "#FFF7E6", borderBottom: "1px solid", borderColor: "divider" }}
               >
                 <Typography variant="body2" sx={{ color: "#9E5E0A" }}>
-                  Viewing scan from {new Date(activeScan.startedAt).toLocaleString()} — not the latest.
+                  Viewing the components of the scan from {new Date(activeScan.startedAt).toLocaleString()}, not the latest.
                 </Typography>
                 <Button size="small" onClick={() => setViewedScanId(null)}>
                   Back to latest
@@ -1029,9 +1047,23 @@ function AuthedApp() {
               </Stack>
             )}
             {tab === "dashboard" ? (
-              <DashboardPage scanId={activeScan.id} connectionId={activeScan.connectionId} onNavigateToFindings={goToFindings} />
+              <DashboardPage
+                connectionId={activeScan.connectionId}
+                scanId={latestScan?.id ?? null}
+                onOpenFindings={goToFindings}
+                onOpenFinding={(findingId) => goToFindings({ findingId })}
+                onOpenArea={goToHealth}
+                onOpenMethodology={() => goToHealth("methodology")}
+              />
             ) : tab === "findings" ? (
-              <FindingsPage scanId={activeScan.id} initialFilter={findingsFilter} />
+              <FindingsPage
+                connectionId={activeScan.connectionId}
+                initialFilter={findingsFilter}
+                onOpenInExplorer={(nodeKey) => {
+                  setExplorerFocus(nodeKey);
+                  setTab("explorer");
+                }}
+              />
             ) : (
               <ComponentsPage scanId={activeScan.id} initialSearch={componentsSearch} />
             )}

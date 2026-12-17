@@ -12,17 +12,18 @@ const row = (over: Partial<FindingRow> = {}): FindingRow => {
   return {
     id: `id-${String(seq).padStart(4, "0")}`,
     section: "code",
-    ruleKey: "CodeHealth.HighDependency",
+    ruleKey: "Code.SoqlInLoop",
+    kind: "risk",
     componentKey: `k${seq}`,
     componentType: "Apex Class",
     componentLabel: `Class${seq}`,
     title: `Title ${seq}`,
-    severity: "warning",
+    severity: "medium",
     confidence: "medium",
     score: 50,
     status: "open",
-    measured: "30",
-    expected: "< 20",
+    measured: "1 occurrence",
+    expected: "None inside a loop",
     owner: null,
     dueDate: null,
     riskAcceptanceExpiry: null,
@@ -35,14 +36,30 @@ const row = (over: Partial<FindingRow> = {}): FindingRow => {
 const q = (raw: Record<string, unknown> = {}) => parseRemediationQuery(raw);
 const ids = (rows: FindingRow[], raw: Record<string, unknown> = {}) => remediationPage(rows, q(raw), NOW).rows.map((r) => r.id);
 
+describe("kind filter", () => {
+  it("separates risks from improvements", () => {
+    const rows = [row({ kind: "risk" }), row({ kind: "improvement", severity: "low" })];
+    expect(ids(rows, { kind: "improvement" })).toEqual([rows[1].id]);
+    expect(ids(rows, { kind: "risk" })).toEqual([rows[0].id]);
+    expect(ids(rows)).toHaveLength(2);
+  });
+  it("rejects an unknown kind", () => {
+    expect(() => q({ kind: "threat" })).toThrow(HealthInputError);
+  });
+  it("orders all four severities most severe first", () => {
+    const rows = [row({ severity: "low" }), row({ severity: "critical" }), row({ severity: "medium" }), row({ severity: "high" })];
+    expect(remediationPage(rows, q(), NOW).rows.map((r) => r.severity)).toEqual(["critical", "high", "medium", "low"]);
+  });
+});
+
 describe("parseRemediationQuery", () => {
   it("defaults to severity, most severe first, 25 per page", () => {
     expect(q()).toMatchObject({ sort: "severity", direction: "desc", limit: 25, offset: 0 });
   });
 
   it("parses lists and flags", () => {
-    expect(q({ sections: "code,data", statuses: "open,in_progress", severities: "critical", overdue: "true", expiringRisk: "false" })).toMatchObject({
-      sections: ["code", "data"],
+    expect(q({ sections: "code,access", statuses: "open,in_progress", severities: "critical", overdue: "true", expiringRisk: "false" })).toMatchObject({
+      sections: ["code", "access"],
       statuses: ["open", "in_progress"],
       severities: ["critical"],
       overdue: true,
@@ -69,7 +86,7 @@ describe("parseRemediationQuery", () => {
 
 describe("remediationPage", () => {
   it("sorts by severity then score, and pages", () => {
-    const rows = [row({ severity: "warning", score: 60 }), row({ severity: "critical", score: 10 }), row({ severity: "warning", score: 80 }), row({ severity: "critical", score: 90 })];
+    const rows = [row({ severity: "high", score: 60 }), row({ severity: "critical", score: 10 }), row({ severity: "high", score: 80 }), row({ severity: "critical", score: 90 })];
     expect(ids(rows)).toEqual([rows[3].id, rows[1].id, rows[2].id, rows[0].id]);
     expect(ids(rows, { sort: "severity", direction: "asc" })[0]).toBe(rows[2].id);
     expect(ids(rows, { limit: "2", offset: "1" })).toEqual([rows[1].id, rows[2].id]);
@@ -96,8 +113,8 @@ describe("remediationPage", () => {
   });
 
   it("filters by section, severity, status and owner, including unassigned", () => {
-    const rows = [row({ section: "data", owner: "Sam" }), row({ section: "code", severity: "critical" }), row({ status: "resolved", owner: "sam" })];
-    expect(ids(rows, { sections: "data" })).toEqual([rows[0].id]);
+    const rows = [row({ section: "access", owner: "Sam" }), row({ section: "code", severity: "critical" }), row({ status: "resolved", owner: "sam" })];
+    expect(ids(rows, { sections: "access" })).toEqual([rows[0].id]);
     expect(ids(rows, { severities: "critical" })).toEqual([rows[1].id]);
     expect(ids(rows, { statuses: "resolved" })).toEqual([rows[2].id]);
     expect(ids(rows, { owner: "SAM" }).sort()).toEqual([rows[0].id, rows[2].id].sort());
@@ -109,7 +126,7 @@ describe("remediationPage", () => {
     expect(ids(rows, { search: "FIELDS" })).toEqual([rows[0].id]);
     expect(ids(rows, { search: "billing" })).toEqual([rows[1].id]);
     expect(ids(rows, { search: "priya" })).toEqual([rows[2].id]);
-    expect(ids(rows, { search: "CodeHealth" })).toHaveLength(4);
+    expect(ids(rows, { search: "SoqlInLoop" })).toHaveLength(4);
   });
 
   it("finds overdue findings, but not accepted or closed ones", () => {
@@ -139,7 +156,7 @@ describe("summarize", () => {
   it("counts by status, and active findings by severity, section and owner", () => {
     const rows = [
       row({ severity: "critical", section: "code" }),
-      row({ severity: "warning", section: "data", owner: "Sam", status: "in_progress", dueDate: day(-1) }),
+      row({ severity: "high", section: "access", owner: "Sam", status: "in_progress", dueDate: day(-1) }),
       row({ status: "resolved" }),
       row({ status: "risk_accepted", riskAcceptanceExpiry: day(5) }),
       row({ status: "risk_accepted", riskAcceptanceExpiry: day(-5) }),
@@ -148,8 +165,18 @@ describe("summarize", () => {
     const s = summarize(rows, NOW);
     expect(s).toMatchObject({ total: 6, active: 2, overdue: 1, unassigned: 1, riskExpiringSoon: 1, riskExpired: 1 });
     expect(s.byStatus).toMatchObject({ open: 1, in_progress: 1, resolved: 1, risk_accepted: 2, false_positive: 1, acknowledged: 0 });
-    expect(s.activeBySeverity).toEqual({ critical: 1, warning: 1, good: 0 });
-    expect(s.activeBySection).toMatchObject({ code: 1, data: 1, metadata: 0 });
+    expect(s.activeBySeverity).toEqual({ critical: 1, high: 1, medium: 0, low: 0 });
+    expect(s.activeBySection).toMatchObject({ code: 1, access: 1, automation: 0, settings: 0, capacity: 0 });
+  });
+
+  it("counts active risks and improvements apart, so each matches a queue filter", () => {
+    const rows = [row({ kind: "risk" }), row({ kind: "risk", severity: "high" }), row({ kind: "improvement", severity: "low" }), row({ kind: "improvement", status: "resolved" })];
+    expect(summarize(rows, NOW).activeByKind).toEqual({ risk: 2, improvement: 1 });
+  });
+
+  it("counts active findings per rule, leaving out the ones no longer active", () => {
+    const rows = [row({ ruleKey: "A.One" }), row({ ruleKey: "A.One", status: "in_progress" }), row({ ruleKey: "A.One", status: "resolved" }), row({ ruleKey: "B.Two" })];
+    expect(summarize(rows, NOW).activeByRule).toEqual({ "A.One": 2, "B.Two": 1 });
   });
 
   it("is all zero for no findings", () => {
@@ -175,7 +202,7 @@ describe("csv export", () => {
     const { csv, total, truncated } = exportCsv([row({ title: "=bad", owner: "Sam" })], q(), NOW);
     const lines = csv.trimEnd().split("\r\n");
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toContain("Section,Rule,Title");
+    expect(lines[0]).toContain("Section,Rule,Kind,Title");
     expect(lines[1]).toContain("'=bad");
     expect(lines[1]).toContain("Sam");
     expect({ total, truncated }).toEqual({ total: 1, truncated: false });
@@ -186,6 +213,6 @@ describe("csv export", () => {
     const out = exportCsv(many, q(), NOW);
     expect(out.csv.trimEnd().split("\r\n")).toHaveLength(EXPORT_LIMIT + 1);
     expect(out).toMatchObject({ total: EXPORT_LIMIT + 5, truncated: true });
-    expect(exportCsv(many, q({ sections: "data" }), NOW).total).toBe(0);
+    expect(exportCsv(many, q({ sections: "access" }), NOW).total).toBe(0);
   });
 });

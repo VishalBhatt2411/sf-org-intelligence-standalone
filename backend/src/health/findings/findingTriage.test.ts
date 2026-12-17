@@ -10,7 +10,7 @@ const NOW = new Date("2026-10-08T10:00:00Z");
 
 async function setup() {
   const repo = new InMemoryFindingRepository();
-  await syncFindings(repo, C, "code", [candidate()], { runId: null, now: NOW, autoResolve: true });
+  await syncFindings(repo, C, [candidate()], { runId: null, now: NOW, clearableRuleKeys: new Set(["Code.SoqlInLoop"]), knownRuleKeys: new Set(["Code.SoqlInLoop"]) });
   return { repo, id: [...repo.findings.keys()][0] };
 }
 

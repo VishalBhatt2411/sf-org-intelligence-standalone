@@ -3,33 +3,44 @@ import express, { type ErrorRequestHandler } from "express";
 import type { AddressInfo } from "net";
 import type { Server } from "http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { AssessmentService } from "../health/assessmentService";
+import { apexClass, liveOf, scanOf, unreadable } from "../health/assessmentTestKit";
 import { InMemoryFindingRepository } from "../health/findings/inMemoryFindingRepository";
-import { FakeHealthSource } from "../health/fakeHealthSource";
-import { HealthService } from "../health/healthService";
-import { InMemoryRunRepository, InMemorySnapshotRepository } from "../health/healthStore";
-import { CONNECTION, healthGraph, withConfig } from "../health/healthTestKit";
+import { okOutcome, type OrgSource } from "../health/orgSource";
+import { InMemoryPostureStore } from "../health/postureStore";
+import { nodeKeyFor } from "../graph/keys";
 import { createHealthRouter } from "./health";
 
-const config = withConfig({ code: { dependencyThreshold: 3 }, data: { objects: ["Account"], completenessFields: { Account: ["Phone"] }, duplicateKeys: { Account: ["Name"] }, sampleCeiling: 200 } });
-const cls = (fqn: string) => ({ kind: "ApexClass" as const, fqn, attributes: { lineCount: 10, apiVersion: 60 } });
-const refs = (from: string, to: string) => ({ type: "REFERENCES" as const, from: ["ApexClass", from] as [string, string], to: ["ApexClass", to] as [string, string] });
+const CONNECTION = "conn-1";
+
+// An org with one real problem in code (a query in a loop in a trigger), one in settings (Health Check) and a
+// powerful permission held by too many people; everything else is clean.
+const trigger = { name: "AccountTrigger", objectName: "Account", body: "trigger AccountTrigger on Account (before insert) { for (Account a : Trigger.new) { Contact c = [SELECT Id FROM Contact LIMIT 1]; } }" };
+const scan = scanOf({ triggers: [trigger], classes: [apexClass("Quiet", "public with sharing class Quiet { }")] });
+
+let live = liveOf({
+  healthCheck: okOutcome({ score: 70, risks: [{ setting: "Minimum password length", group: "Password Policies", riskType: "HIGH_RISK", orgValue: "5", standardValue: "8" }] }),
+});
+
+const source: OrgSource = {
+  healthCheck: async () => (live.healthCheck.ok ? live.healthCheck.value : Promise.reject(new Error("denied"))),
+  privilegedGrants: async () => (live.privileged.ok ? live.privileged.value : Promise.reject(new Error("denied"))),
+  userCounts: async () => (live.userCounts.ok ? live.userCounts.value : Promise.reject(new Error("denied"))),
+  limits: async () => (live.limits.ok ? live.limits.value : Promise.reject(new Error("denied"))),
+};
 
 let server: Server;
 let base: string;
 let authedConnection: string | undefined = CONNECTION;
-const jobs: Promise<void>[] = [];
 
 beforeAll(async () => {
-  const { graph } = await healthGraph([cls("Hub"), cls("A"), cls("B"), cls("C")], [refs("Hub", "A"), refs("Hub", "B"), refs("C", "Hub"), refs("A", "Hub")]);
-  const source = new FakeHealthSource({ profiles: { Account: { object: "Account", total: 1000, stale: 500, sample: [], missingFields: [] } } });
-  const service = new HealthService({
-    graph,
+  const service = new AssessmentService({
     findings: new InMemoryFindingRepository(),
-    snapshots: new InMemorySnapshotRepository(),
-    runs: new InMemoryRunRepository(),
+    store: new InMemoryPostureStore(),
+    loadScan: async () => scan,
     sourceFor: async () => source,
-    config,
-    spawn: (job) => void jobs.push(job),
+    findNodes: async (_c, keys) => keys.filter((k) => k === nodeKeyFor("ApexTrigger", null, "AccountTrigger")).map((k) => ({ nodeKey: k, typeKey: "ApexTrigger", label: "AccountTrigger", fqn: "AccountTrigger", namespace: null, parentKey: null, attributes: {}, checksum: "x" })),
+    now: () => new Date("2026-12-17T12:00:00Z"),
   });
 
   const app = express();
@@ -63,60 +74,90 @@ async function call(method: string, path: string, body?: unknown, root = base) {
 const get = (path: string, root = base) => call("GET", path, undefined, root);
 
 describe("health routes", () => {
-  it("serves the sections", async () => {
-    const code = await get("/code");
-    expect(code.status).toBe(200);
-    expect(code.body.section).toBe("code");
-    expect((await get("/overview")).status).toBe(200);
-    expect((await get("/storage")).status).toBe(200);
-    expect((await get("/security")).body.score).toBeNull();
+  it("reports an org that has not been assessed yet without inventing a score", async () => {
+    const overview = await get("/overview");
+    expect(overview.status).toBe(200);
+    expect(overview.body).toMatchObject({ assessed: false, assessedAt: null });
+    expect(overview.body.posture.buckets).toEqual({ actNow: 0, plan: 0, improve: 0 });
+    expect((await get("/trend")).body.points).toEqual([]);
   });
 
-  it("rejects an unknown section with 400", async () => {
-    expect((await get("/nope")).status).toBe(400);
-    expect((await call("POST", "/sync/nope")).status).toBe(400);
+  it("serves the methodology: every rule, the rubric and the score formula", async () => {
+    const m = await get("/methodology");
+    expect(m.status).toBe(200);
+    expect(m.body.rules.length).toBeGreaterThan(20);
+    expect(m.body.severity.map((s: { level: string }) => s.level)).toEqual(["critical", "high", "medium", "low"]);
+    expect(m.body.score.start).toBe(100);
+    expect(m.body.sections.map((s: { key: string }) => s.key)).toEqual(expect.arrayContaining(["access", "settings", "code", "automation", "capacity"]));
+    expect(m.body.rubric.steps.length).toBeGreaterThan(2);
+    expect(m.body.limits.length).toBeGreaterThan(2);
+    expect(Object.keys(m.body.rubric)).toEqual(expect.arrayContaining(["impact", "reach", "evidence"]));
+    // The groups the Dashboard shows, and a name for every kind of evidence a rule can require.
+    expect(m.body.groups.map((g: { key: string }) => g.key)).toEqual(["actNow", "plan", "improve"]);
+    for (const rule of m.body.rules as Array<{ requires: string[] }>) for (const need of rule.requires) expect(m.body.requirements[need]).toBeTruthy();
   });
 
-  it("serves the summary, registry and trend", async () => {
-    const summary = await get("/summary");
-    expect(summary.status).toBe(200);
-    expect(summary.body.cards).toHaveLength(7);
-    expect((await get("/severity-registry")).body.bands).toHaveLength(3);
-    expect((await get("/trend?section=code")).body.points).toEqual([]);
-    expect((await get("/trend")).status).toBe(400);
-    expect((await get("/trend?section=code&section=data")).status).toBe(400);
+  it("assesses: stores findings, a posture and a trend point", async () => {
+    const assessed = await call("POST", "/assess");
+    expect(assessed.status).toBe(200);
+    expect(assessed.body.sync.created).toBeGreaterThanOrEqual(2);
+    expect(assessed.body.rules.assessed).toBeGreaterThan(0);
+
+    const overview = (await get("/overview")).body;
+    expect(overview.assessed).toBe(true);
+    // The Health Check High and the trigger's query-in-loop are both High risks, so the status is capped.
+    expect(overview.posture.open.high).toBe(2);
+    expect(overview.posture.status).not.toBe("good");
+    expect(overview.posture.buckets.actNow).toBe(2);
+    // What could not run is named in words, and each area says how many of its checks ran.
+    for (const s of overview.skipped as Array<{ ruleKey: string; title: string; missing: string[] }>) expect(s.title).not.toBe(s.ruleKey);
+    expect(overview.areaCoverage.map((a: { section: string }) => a.section)).toEqual(["access", "settings", "code", "automation", "capacity"]);
+    for (const a of overview.areaCoverage as Array<{ rules: number; assessed: number }>) expect(a.assessed).toBeLessThanOrEqual(a.rules);
+    expect(overview.findings.active).toBe(Object.values(overview.findings.activeBySeverity as Record<string, number>).reduce((a, b) => a + b, 0));
+    expect((await get("/trend")).body.points).toHaveLength(1);
   });
 
-  it("validates the drill-down key", async () => {
-    const ok = await get("/code/drilldown?metricKey=HighDependency");
-    expect(ok.status).toBe(200);
-    expect(ok.body.rows.map((r: { label: string }) => r.label)).toEqual(["Hub"]);
-    expect((await get("/code/drilldown?metricKey=Nope")).status).toBe(400);
-    expect((await get("/code/drilldown")).status).toBe(400);
-    expect((await get("/security/drilldown?metricKey=x")).status).toBe(400);
+  it("the posture, the findings summary and the queue all agree", async () => {
+    const overview = (await get("/overview")).body;
+    const queue = (await get("/remediation?statuses=open,acknowledged,in_progress&kind=risk&limit=100")).body;
+    expect(queue.total).toBe(overview.posture.open.critical + overview.posture.open.high + overview.posture.open.medium + overview.posture.open.low);
+    const summary = (await get("/remediation/summary")).body;
+    expect(summary.activeBySeverity.high).toBe(overview.posture.open.high);
   });
 
-  it("syncs a section, then lists, opens and triages its findings", async () => {
-    const synced = await call("POST", "/sync/code");
-    expect(synced.status).toBe(200);
-    expect(synced.body.findings.created).toBeGreaterThan(0);
-
+  it("lists, opens and triages a finding; accepting a risk moves the posture at once", async () => {
+    const before = (await get("/overview")).body.posture;
     const list = await get("/findings?section=code");
     expect(list.status).toBe(200);
-    const id = list.body.rows[0].id as string;
+    const row = list.body.rows[0];
+    expect(row).toMatchObject({ ruleKey: "Code.SoqlInLoop", severity: "high", kind: "risk" });
 
-    expect((await get(`/findings/${id}`)).body).toMatchObject({ id, status: "open" });
-    expect((await get(`/findings/${id}/related`)).body.findings).toBeInstanceOf(Array);
-    expect((await get(`/findings/${id}/navigate`)).body.nodeKey).toBeTruthy();
+    const detail = (await get(`/findings/${row.id}`)).body;
+    expect(detail).toMatchObject({ id: row.id, status: "open", reference: expect.any(String) });
+    // The rubric inputs are part of the finding, so the severity can be explained.
+    expect(detail.factors.map((f: { factor: string }) => f.factor)).toEqual(expect.arrayContaining(["Impact", "Reach", "Evidence"]));
 
-    const patched = await call("PATCH", `/findings/${id}`, { status: "acknowledged", owner: "Sam" });
+    expect((await get(`/findings/${row.id}/related`)).body.findings).toBeInstanceOf(Array);
+    expect((await get(`/findings/${row.id}/navigate`)).body.nodeKey).toBe(nodeKeyFor("ApexTrigger", null, "AccountTrigger"));
+
+    const patched = await call("PATCH", `/findings/${row.id}`, { status: "risk_accepted", compensatingControl: "Batch size capped at 50", riskAcceptanceExpiry: "2027-06-01" });
     expect(patched.status).toBe(200);
-    expect(patched.body).toMatchObject({ status: "acknowledged", owner: "Sam" });
-    const history = await get(`/findings/${id}/history`);
+    expect(patched.body.status).toBe("risk_accepted");
+    const after = (await get("/overview")).body.posture;
+    expect(after.open.high).toBe(before.open.high - 1);
+    expect(after.score).toBeGreaterThan(before.score);
+
+    const history = await get(`/findings/${row.id}/history`);
     expect(history.body.events.every((e: { changedBy: string }) => e.changedBy === "org-1")).toBe(true);
   });
 
-  it("rejects bad triage and unknown findings", async () => {
+  it("a finding about a setting is not a graph component, so there is nothing to navigate to", async () => {
+    const settings = (await get("/findings?section=settings")).body.rows[0];
+    expect(settings.ruleKey).toBe("Settings.HealthCheck");
+    expect((await get(`/findings/${settings.id}/navigate`)).status).toBe(404);
+  });
+
+  it("rejects bad triage, unknown findings and bad filters", async () => {
     const id = (await get("/findings?section=code")).body.rows[0].id as string;
     expect((await call("PATCH", `/findings/${id}`, { status: "false_positive" })).status).toBe(400);
     expect((await call("PATCH", `/findings/${id}`, { unknown: 1 })).status).toBe(400);
@@ -124,42 +165,51 @@ describe("health routes", () => {
     expect((await get("/findings/bad%20id")).status).toBe(400);
     expect((await call("PATCH", "/findings/does-not-exist", { owner: "x" })).status).toBe(404);
     expect((await get("/findings?section=bogus")).status).toBe(400);
+    expect((await get("/findings?severities=warning")).status).toBe(400);
+    expect((await get("/remediation?kind=threat")).status).toBe(400);
+    expect((await get("/remediation?sort=bogus")).status).toBe(400);
   });
 
-  it("serves the remediation queue, summary and CSV export", async () => {
-    expect((await get("/remediation?sort=severity")).status).toBe(200);
-    expect((await get("/remediation/summary")).body.active).toBeGreaterThan(0);
+  it("exports the queue as CSV", async () => {
     const csv = await get("/remediation/export");
     expect(csv.status).toBe(200);
     expect(csv.headers.get("content-type")).toContain("text/csv");
     expect(csv.headers.get("content-disposition")).toContain("attachment");
     expect(csv.headers.get("x-truncated")).toBe("false");
-    expect(csv.body.split("\r\n")[0]).toContain("Section");
-    expect((await get("/remediation?sort=bogus")).status).toBe(400);
+    expect(csv.body.split("\r\n")[0]).toContain("Severity");
   });
 
-  it("runs Data Health in the background", async () => {
-    expect((await get("/data/run")).body.run).toBeNull();
-    const started = await call("POST", "/data/run");
-    expect(started.status).toBe(202);
-    expect(started.body).toMatchObject({ started: true, run: { status: "running" } });
-    await Promise.all(jobs);
-    expect((await get("/data/run")).body.run.status).toBe("succeeded");
-    expect((await get("/data")).body.score).not.toBeNull();
-    expect((await call("POST", "/sync/data")).status).toBe(400);
+  it("an unreadable live check is reported as not assessed, and its findings stay open", async () => {
+    const before = (await get("/overview")).body;
+    const settingsOpen = (await get("/findings?section=settings&statuses=open")).body.total;
+    expect(settingsOpen).toBe(1);
+    live = { ...live, healthCheck: unreadable };
+    try {
+      const again = await call("POST", "/assess");
+      expect(again.body.sync.resolved).toBe(0);
+      expect(again.body.skipped.map((s: { ruleKey: string }) => s.ruleKey)).toContain("Settings.HealthCheck");
+      expect((await get("/findings?section=settings&statuses=open")).body.total).toBe(1);
+      const overview = (await get("/overview")).body;
+      expect(overview.coverage.find((c: { requirement: string }) => c.requirement === "live:healthCheck").state).toBe("missing");
+      expect(overview.rules.assessed).toBeLessThan(before.rules.assessed);
+    } finally {
+      live = liveOf({ healthCheck: okOutcome({ score: 70, risks: [] }) });
+    }
+    // Once the check can be read and the setting is fixed, the finding resolves by itself.
+    const fixed = await call("POST", "/assess");
+    expect(fixed.body.sync.resolved).toBe(1);
   });
 
   it("does not answer for another connection, or without a session", async () => {
     const other = base.replace(CONNECTION, "other-conn");
-    for (const [method, path] of [["GET", "/summary"], ["GET", "/code"], ["GET", "/findings"], ["POST", "/data/run"], ["POST", "/sync/code"]] as const) {
+    for (const [method, path] of [["GET", "/overview"], ["GET", "/methodology"], ["GET", "/findings"], ["POST", "/assess"], ["GET", "/trend"]] as const) {
       expect((await call(method, path, undefined, other)).status).toBe(404);
     }
     authedConnection = undefined;
     try {
-      expect((await get("/summary")).status).toBe(404);
+      expect((await get("/overview")).status).toBe(404);
     } finally {
       authedConnection = CONNECTION;
     }
   });
-
 });

@@ -4,39 +4,12 @@ export const api = axios.create({ baseURL: import.meta.env.VITE_API_URL, withCre
 
 export type Session = { connectionId: string; organizationId: string };
 
-export type FindingStatus = "open" | "acknowledged" | "resolved" | "wont_fix";
-
-export type Finding = {
-  id: string;
-  category: string;
-  ruleKey: string;
-  severity: "low" | "medium" | "high" | "critical";
-  title: string;
-  detail: string;
-  componentType: string;
-  componentName: string;
-  status: FindingStatus;
-  assignedTo: string | null;
-};
-
-export type ScanDiff = {
-  previousScanId: string | null;
-  newFindings: Finding[];
-  resolvedFindings: Finding[];
-};
-
 export type ScheduleFrequency = "off" | "daily" | "weekly" | "monthly";
 
 export type OrgInfo = {
   name: string | null;
   edition: string | null;
   advancedDetailsUrl: string;
-};
-
-export type HealthScore = {
-  overall: number;
-  categoryScores: Record<string, number>;
-  totalFindings: number;
 };
 
 export type Scan = {
@@ -79,4 +52,3 @@ export type ComponentUsage = {
   installedPackages: { name: string; namespacePrefix: string; versionName: string | null; versionNumber: string | null }[];
 };
 
-export type HealthHistoryPoint = { scanId: string; startedAt: string; overall: number };

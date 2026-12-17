@@ -1,6 +1,5 @@
 import { prisma } from "../prisma";
 import { runScan } from "./scanEngine";
-import { runAnalysis } from "../analysis";
 
 // ponytail: setInterval polling, not a real job queue — fine at this app's single-tenant
 // scale; move to a proper scheduler (e.g. node-cron, external worker) if connections grow.
@@ -24,8 +23,8 @@ async function runDueScans() {
 
   for (const connection of due) {
     try {
-      const scanId = await runScan(connection.id);
-      await runAnalysis(scanId);
+      // runScan assesses the org when the scan completes.
+      await runScan(connection.id);
     } catch (err) {
       console.warn(`Scheduled scan failed for connection ${connection.id}:`, (err as Error).message);
     }

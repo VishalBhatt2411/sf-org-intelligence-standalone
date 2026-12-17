@@ -1,9 +1,9 @@
 import { Router, type ErrorRequestHandler, type Request } from "express";
 import { GraphInputError, GraphNotFoundError } from "../graph/errors";
 import { HealthInputError, HealthNotFoundError } from "../health/errors";
-import type { HealthService } from "../health/healthService";
+import type { AssessmentService } from "../health/assessmentService";
 
-export type HealthRouteDeps = { service: HealthService };
+export type HealthRouteDeps = { service: AssessmentService };
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -19,16 +19,9 @@ function query(req: Request): Record<string, unknown> {
   return req.query as Record<string, unknown>;
 }
 
-function single(req: Request, name: string): string | undefined {
-  const value = req.query[name];
-  if (value === undefined) return undefined;
-  if (typeof value !== "string") throw new HealthInputError(`${name} must be a single value`);
-  return value;
-}
-
 // Mounted at /connections/:connectionId/health behind requireAuth. A session belongs to one
 // connection, so any other connection id is answered as if it did not exist. Controllers stay thin:
-// every rule lives in HealthService.
+// every rule lives in AssessmentService.
 export function createHealthRouter({ service }: HealthRouteDeps): Router {
   const router = Router({ mergeParams: true });
 
@@ -37,16 +30,23 @@ export function createHealthRouter({ service }: HealthRouteDeps): Router {
     next();
   });
 
-  router.get("/summary", async (req, res) => {
-    res.json(await service.summary(cid(req)));
-  });
-
-  router.get("/severity-registry", (_req, res) => {
-    res.json(service.severityRegistry());
+  // The posture, what changed, and how much of the org was assessed.
+  router.get("/overview", async (req, res) => {
+    res.json(await service.overview(cid(req)));
   });
 
   router.get("/trend", async (req, res) => {
-    res.json({ points: await service.trend(cid(req), single(req, "section")) });
+    res.json({ points: await service.trend(cid(req)) });
+  });
+
+  // The rules, the severity rubric and the score formula.
+  router.get("/methodology", (_req, res) => {
+    res.json(service.methodology());
+  });
+
+  // Re-reads the org's live settings against the latest scan and brings the findings up to date.
+  router.post("/assess", async (req, res) => {
+    res.json(await service.assess(cid(req)));
   });
 
   // ---- findings and remediation ----
@@ -90,31 +90,6 @@ export function createHealthRouter({ service }: HealthRouteDeps): Router {
 
   router.get("/remediation", async (req, res) => {
     res.json(await service.listFindings(cid(req), query(req)));
-  });
-
-  // ---- runs ----
-
-  router.post("/sync/:section", async (req, res) => {
-    res.json(await service.sync(cid(req), service.assertSection(req.params.section)));
-  });
-
-  router.get("/data/run", async (req, res) => {
-    res.json({ run: await service.dataRun(cid(req)) });
-  });
-
-  router.post("/data/run", async (req, res) => {
-    const { run, started } = await service.startDataRun(cid(req));
-    res.status(started ? 202 : 200).json({ run, started });
-  });
-
-  // ---- sections (last: the path segment is a parameter) ----
-
-  router.get("/:section/drilldown", async (req, res) => {
-    res.json(await service.drilldown(cid(req), service.assertSection(req.params.section), single(req, "metricKey")));
-  });
-
-  router.get("/:section", async (req, res) => {
-    res.json(await service.section(cid(req), service.assertSection(req.params.section)));
   });
 
   const errors: ErrorRequestHandler = (err, _req, res, next) => {

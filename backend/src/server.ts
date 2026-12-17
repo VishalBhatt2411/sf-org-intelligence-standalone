@@ -7,7 +7,6 @@ import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import { authRouter } from "./routes/auth";
 import { scansRouter } from "./routes/scans";
-import { findingsRouter } from "./routes/findings";
 import { connectionsRouter } from "./routes/connections";
 import { graphRouter } from "./routes/graphDefault";
 import { healthRouter } from "./routes/healthDefault";
@@ -35,7 +34,6 @@ app.use(apiLimiter);
 
 app.use("/auth", authRouter);
 app.use("/scans", requireAuth, scansRouter);
-app.use("/findings", requireAuth, findingsRouter);
 app.use("/connections/:connectionId/graph", requireAuth, graphRouter);
 app.use("/connections/:connectionId/health", requireAuth, healthRouter);
 app.use("/connections", requireAuth, connectionsRouter);

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { Alert, Box, Button, Chip, CircularProgress, Divider, Drawer, IconButton, MenuItem, Stack, TextField, Tooltip, Typography } from "@mui/material";
+import { Alert, Box, Button, Chip, CircularProgress, Divider, Drawer, IconButton, Link, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { OpenInSalesforceButton } from "../components/OpenInSalesforceButton";
 import { errorMessage } from "../explorer/nodeStyle";
 import { useToast } from "../toast";
 import { FINDING_STATUSES, type FindingDetail, type HealthApi } from "./healthApi";
-import { STATUS_LABEL, TEXT_LIMITS, formFromFinding, formatDate, hasChanges, relativeTime, scoreText, triagePatch, type TriageForm } from "./healthFormat";
-import { SeverityBadge } from "./healthParts";
+import { SECTION_LABEL, STATUS_LABEL, TEXT_LIMITS, describeEvent, formFromFinding, formatDate, hasChanges, hasGraphNode, relativeTime, setupLinkType, triagePatch, type TriageForm } from "./healthFormat";
+import { FindingBadge } from "./healthParts";
 
 type Props = {
   api: HealthApi;
@@ -16,7 +17,7 @@ type Props = {
   onOpenInExplorer: (nodeKey: string) => void;
 };
 
-const Section = ({ label, children }: { label: string; children: React.ReactNode }) =>
+const Part = ({ label, children }: { label: string; children: React.ReactNode }) =>
   children ? (
     <Box>
       <Typography variant="overline" color="text.secondary">
@@ -29,7 +30,7 @@ const Section = ({ label, children }: { label: string; children: React.ReactNode
   ) : null;
 
 export function FindingDrawer({ api, findingId, onClose, onOpenFinding, onOpenInExplorer }: Props) {
-  const detail = useQuery({ queryKey: ["health-finding", findingId], queryFn: () => api.finding(findingId!), enabled: Boolean(findingId) });
+  const detail = useQuery({ queryKey: ["health", "finding", findingId], queryFn: () => api.finding(findingId!), enabled: Boolean(findingId) });
   return (
     <Drawer anchor="right" open={Boolean(findingId)} onClose={onClose} PaperProps={{ sx: { width: { xs: "100%", sm: 520 }, p: 2.5 } }}>
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
@@ -52,16 +53,19 @@ function DrawerBody({ api, finding, onOpenFinding, onOpenInExplorer }: { api: He
   useEffect(() => setForm(formFromFinding(finding)), [finding]);
 
   const check = triagePatch(finding, form);
-  const related = useQuery({ queryKey: ["health-related", finding.id], queryFn: () => api.related(finding.id) });
-  const history = useQuery({ queryKey: ["health-history", finding.id], queryFn: () => api.history(finding.id) });
+  const related = useQuery({ queryKey: ["health", "related", finding.id], queryFn: () => api.related(finding.id) });
+  const history = useQuery({ queryKey: ["health", "history", finding.id], queryFn: () => api.history(finding.id) });
 
   const save = useMutation({
     mutationFn: () => api.triage(finding.id, check.patch),
     onSuccess: (saved) => {
-      client.setQueryData(["health-finding", finding.id], saved);
-      client.invalidateQueries({ queryKey: ["health-history", finding.id] });
-      client.invalidateQueries({ queryKey: ["health-list"] });
-      client.invalidateQueries({ queryKey: ["health-summary"] });
+      client.setQueryData(["health", "finding", finding.id], saved);
+      // The posture is recomputed from the findings as they stand, so accepting a risk or marking a false positive
+      // moves the Dashboard at once.
+      client.invalidateQueries({ queryKey: ["health", "history", finding.id] });
+      client.invalidateQueries({ queryKey: ["health", "list"] });
+      client.invalidateQueries({ queryKey: ["health", "overview"] });
+      client.invalidateQueries({ queryKey: ["health", "trend"] });
       notify("Finding updated");
     },
     onError: (e) => notify(errorMessage(e), "error"),
@@ -75,14 +79,15 @@ function DrawerBody({ api, finding, onOpenFinding, onOpenInExplorer }: { api: He
 
   const set = <K extends keyof TriageForm>(key: K, value: TriageForm[K]) => setForm((f) => ({ ...f, [key]: value }));
   const canSave = hasChanges(check.patch) && !check.error && !save.isPending;
+  const setupType = setupLinkType(finding.componentType);
 
   return (
     <Stack gap={2}>
       <Box>
         <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap">
-          <SeverityBadge severity={finding.severity} />
+          <FindingBadge kind={finding.kind} severity={finding.severity} />
           <Chip size="small" label={STATUS_LABEL[finding.status]} />
-          <Chip size="small" variant="outlined" label={`Score ${scoreText(finding.score)}`} />
+          <Chip size="small" variant="outlined" label={SECTION_LABEL[finding.section]} />
           <Chip size="small" variant="outlined" label={`${finding.confidence} confidence`} />
         </Stack>
         <Typography variant="h6" sx={{ mt: 1 }}>
@@ -95,38 +100,49 @@ function DrawerBody({ api, finding, onOpenFinding, onOpenInExplorer }: { api: He
           First seen {formatDate(finding.firstDetectedAt)} · last seen {relativeTime(finding.lastDetectedAt)}
           {finding.resolvedAt ? ` · resolved ${formatDate(finding.resolvedAt)}` : ""}
         </Typography>
-        <Button size="small" sx={{ mt: 1 }} onClick={() => open.mutate()} disabled={open.isPending}>
-          Open in Graph Explorer
-        </Button>
+        <Stack direction="row" gap={1} alignItems="center" sx={{ mt: 1 }}>
+          {hasGraphNode(finding.componentKey) && (
+            <Button size="small" onClick={() => open.mutate()} disabled={open.isPending}>
+              Open in Graph Explorer
+            </Button>
+          )}
+          {setupType && finding.lastRunId && <OpenInSalesforceButton scanId={finding.lastRunId} type={setupType} name={finding.componentLabel} />}
+        </Stack>
       </Box>
 
-      <Section label="Measured vs expected">{`${finding.measured} (expected ${finding.expected})`}</Section>
-      <Section label="Evidence">{finding.evidence}</Section>
-      <Section label="Why it matters">{finding.explanation}</Section>
-      <Section label="Risk">{finding.risk}</Section>
-      <Section label="Impact">{finding.impact}</Section>
-      <Section label="How to fix it">{finding.remediation}</Section>
-      <Section label="How to check the fix">{finding.validation}</Section>
-
-      {finding.contributors.length > 0 && (
+      {finding.factors.length > 0 && (
         <Box>
           <Typography variant="overline" color="text.secondary">
-            What makes up the score
+            {finding.kind === "improvement" ? "Why this is an improvement" : "Why this severity"}
           </Typography>
-          {finding.contributors.map((c) => (
-            <Tooltip key={c.key} title={c.note} placement="left">
-              <Stack direction="row" justifyContent="space-between" sx={{ py: 0.25, opacity: c.wasCorrelatedOut ? 0.5 : 1 }}>
-                <Typography variant="body2">
-                  {c.label}
-                  {c.wasCorrelatedOut ? " (counted elsewhere)" : ""}
-                  {c.hasCompensatingControl ? " (compensating control)" : ""}
-                </Typography>
-                <Typography variant="body2" fontWeight={600}>
-                  {scoreText(Math.round(c.contribution * 10) / 10)}
-                </Typography>
-              </Stack>
-            </Tooltip>
+          {finding.factors.map((f, i) => (
+            <Stack key={`${f.factor}-${i}`} direction="row" gap={1.5} sx={{ py: 0.25 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ minWidth: 112, flexShrink: 0 }}>
+                {f.factor}
+              </Typography>
+              <Typography variant="body2">{f.value}</Typography>
+            </Stack>
           ))}
+        </Box>
+      )}
+
+      <Part label="Measured vs expected">{`${finding.measured} (expected ${finding.expected})`}</Part>
+      <Part label="Evidence">{finding.evidence}</Part>
+      <Part label="Why it matters">{finding.explanation}</Part>
+      <Part label="Risk">{finding.risk}</Part>
+      <Part label="Impact">{finding.impact}</Part>
+      <Part label="How to fix it">{finding.remediation}</Part>
+      <Part label="How to check the fix">{finding.validation}</Part>
+      {finding.reference && (
+        <Box>
+          <Typography variant="overline" color="text.secondary">
+            Salesforce guidance
+          </Typography>
+          <Typography variant="body2">
+            <Link href={finding.reference} target="_blank" rel="noopener noreferrer">
+              Read the Salesforce documentation
+            </Link>
+          </Typography>
         </Box>
       )}
 
@@ -165,7 +181,7 @@ function DrawerBody({ api, finding, onOpenFinding, onOpenInExplorer }: { api: He
       {(related.data?.length ?? 0) > 0 && (
         <Box>
           <Typography variant="overline" color="text.secondary">
-            Related findings
+            Other findings on this component
           </Typography>
           {related.data!.map((r) => (
             <Box key={r.id} onClick={() => onOpenFinding(r.id)} sx={{ py: 0.5, cursor: "pointer", "&:hover": { color: "primary.main" } }}>
@@ -184,7 +200,7 @@ function DrawerBody({ api, finding, onOpenFinding, onOpenInExplorer }: { api: He
           </Typography>
           {history.data!.map((e) => (
             <Typography key={e.id} variant="caption" display="block" color="text.secondary">
-              {formatDate(e.changedAt)} · {e.field}: {e.oldValue ?? "—"} → {e.newValue ?? "—"}
+              {formatDate(e.changedAt)} · {describeEvent(e)}
             </Typography>
           ))}
         </Box>

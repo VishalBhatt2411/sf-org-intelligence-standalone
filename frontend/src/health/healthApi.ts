@@ -1,58 +1,35 @@
 import { api } from "../api/client";
 
-// Wire shapes of the Org Health API (backend/src/health and backend/src/routes/health.ts). The UI only
-// displays what comes back; scores, severities and findings are all decided on the server.
+// Wire shapes of the assessment API (backend/src/health and backend/src/routes/health.ts). The UI only displays
+// what comes back; every severity, score and count is decided on the server, from the same stored findings, so
+// the Dashboard and Org Health cannot disagree.
 
-export type Severity = "good" | "warning" | "critical";
-export const SECTION_KEYS = ["overview", "metadata", "automation", "code", "security", "data", "storage"] as const;
+export const SEVERITIES = ["critical", "high", "medium", "low"] as const;
+export type Severity = (typeof SEVERITIES)[number];
+
+export const SECTION_KEYS = ["access", "settings", "code", "automation", "capacity"] as const;
 export type SectionKey = (typeof SECTION_KEYS)[number];
-export const FINDING_SECTIONS = ["metadata", "automation", "code", "security", "data"] as const;
-export type FindingSection = (typeof FINDING_SECTIONS)[number];
+
 export const FINDING_STATUSES = ["open", "acknowledged", "in_progress", "risk_accepted", "resolved", "false_positive"] as const;
 export type FindingStatus = (typeof FINDING_STATUSES)[number];
-export type MetricBasis = "scan" | "live" | "calculated";
 
-export type Kpi = { key: string; label: string; value: string; basis: MetricBasis; drilldownKey?: string };
-export type Cell = { column: string; value: string; severity: Severity | null };
-export type BreakdownRow = {
-  key: string;
+// A risk is scored; an improvement is reported and never scored.
+export type FindingKind = "risk" | "improvement";
+export type Confidence = "low" | "medium" | "high";
+export type PostureStatus = "good" | "warning" | "critical";
+
+export type AreaPosture = { section: SectionKey; status: PostureStatus; open: Record<Severity, number>; improvements: number };
+
+export type Posture = {
+  score: number;
+  status: PostureStatus;
   label: string;
-  componentType: string;
-  severity: Severity;
-  metrics: Array<{ column: string; value: string }>;
-  explanation: string;
-};
-
-export type SectionResult = {
-  section: SectionKey;
-  label: string;
-  scored: boolean;
-  score: number | null;
-  severity: Severity | null;
-  basis: MetricBasis;
-  computedAt: string;
-  coverage: { complete: boolean; note: string };
-  kpis: Kpi[];
-  formula: { summary: string; components: Array<{ label: string; weight: string }> } | null;
-  breakdown: { title: string; caption: string; columns: string[]; rows: BreakdownRow[] };
-  heatmap: { columns: string[]; rows: Array<{ label: string; cells: Cell[] }> };
-  facts: Array<{ label: string; value: string; detail?: string }>;
-  unavailable: string[];
-};
-
-export type DrilldownResult = { title: string; caption: string; columns: string[]; rows: BreakdownRow[] };
-
-export type SummaryCard = {
-  section: SectionKey;
-  label: string;
-  scored: boolean;
-  live: boolean;
-  score: number | null;
-  severity: Severity | null;
-  computedAt: string | null;
-  complete: boolean;
-  note: string;
-  topSignal: string | null;
+  // Why the status is what it is, when a rule rather than the number decided it.
+  reason: string | null;
+  open: Record<Severity, number>;
+  // Each group is exactly one filter of the Findings list.
+  buckets: { actNow: number; plan: number; improve: number };
+  areas: AreaPosture[];
 };
 
 export type RemediationSummary = {
@@ -60,26 +37,80 @@ export type RemediationSummary = {
   active: number;
   byStatus: Record<string, number>;
   activeBySeverity: Record<Severity, number>;
+  activeByKind: Record<FindingKind, number>;
   activeBySection: Record<string, number>;
+  // Active findings per rule, so an area can show which checks found something and which found nothing.
+  activeByRule: Record<string, number>;
   overdue: number;
   unassigned: number;
   riskExpiringSoon: number;
   riskExpired: number;
 };
 
-export type HealthSummary = { cards: SummaryCard[]; findings: RemediationSummary };
-export type TrendPoint = { at: string; score: number | null; severity: Severity | null };
+export type SyncOutcome = { created: number; refreshed: number; reopened: number; resolved: number };
+export type RequirementState = "ok" | "partial" | "missing";
+export type CoverageItem = { requirement: string; label: string; state: RequirementState; note: string | null };
+export type Fact = { section: SectionKey; label: string; value: string; detail?: string };
+// A check that could not run, named in words, with the evidence it needed and could not read.
+export type SkippedRule = { ruleKey: string; title: string; section: SectionKey | null; missing: string[] };
+// How many of an area's checks ran. An area with none is "not assessed", never "healthy".
+export type AreaCoverage = { section: SectionKey; rules: number; assessed: number };
+
+export type Overview = {
+  // False until the first assessment has run.
+  assessed: boolean;
+  assessedAt: string | null;
+  scanAt: string | null;
+  posture: Posture;
+  sync: SyncOutcome;
+  rules: { total: number; assessed: number };
+  skipped: SkippedRule[];
+  areaCoverage: AreaCoverage[];
+  coverage: CoverageItem[];
+  facts: Fact[];
+  findings: RemediationSummary;
+};
+
+export type TrendPoint = { at: string; score: number; status: PostureStatus; actNow: number };
+
+export type RuleInfo = {
+  key: string;
+  version: number;
+  section: SectionKey;
+  kind: FindingKind;
+  title: string;
+  checks: string;
+  why: string;
+  severity: string;
+  requires: string[];
+  reference: string | null;
+};
+
+export type Methodology = {
+  score: { start: number; bands: { healthy: number; needsAttention: number }; points: Record<Severity, number>; rule: string[] };
+  severity: Array<{ level: Severity; meaning: string }>;
+  // How a severity is derived: the rules, and what each input value means.
+  rubric: { steps: string[]; impact: Record<string, string>; reach: Record<string, string>; evidence: Record<string, string> };
+  groups: Array<{ key: string; label: string; meaning: string }>;
+  sections: Array<{ key: SectionKey; label: string; blurb: string }>;
+  // What each kind of evidence is called, so a rule's `requires` can be shown in words.
+  requirements: Record<string, string>;
+  // What the assessment cannot see.
+  limits: string[];
+  rules: RuleInfo[];
+};
 
 export type FindingRow = {
   id: string;
-  section: FindingSection;
+  section: SectionKey;
   ruleKey: string;
+  kind: FindingKind;
   componentKey: string;
   componentType: string;
   componentLabel: string;
   title: string;
   severity: Severity;
-  confidence: "low" | "medium" | "high";
+  confidence: Confidence;
   score: number;
   status: FindingStatus;
   measured: string;
@@ -96,19 +127,8 @@ export type FindingRow = {
 
 export type RemediationPage = { total: number; limit: number; offset: number; rows: FindingRow[] };
 
-export type Contributor = {
-  key: string;
-  label: string;
-  weight: number;
-  magnitude: number;
-  confidence: number;
-  impactMultiplier: number;
-  exposureMultiplier: number;
-  hasCompensatingControl: boolean;
-  wasCorrelatedOut: boolean;
-  contribution: number;
-  note: string;
-};
+// One line of "why this severity": the rubric input and what was found.
+export type SeverityFactor = { factor: string; value: string };
 
 export type FindingDetail = FindingRow & {
   connectionId: string;
@@ -119,7 +139,10 @@ export type FindingDetail = FindingRow & {
   impact: string;
   remediation: string;
   validation: string;
-  contributors: Contributor[];
+  factors: SeverityFactor[];
+  reference: string | null;
+  // The scan this finding was last seen in.
+  lastRunId: string | null;
   notes: string | null;
   compensatingControl: string | null;
   falsePositiveReason: string | null;
@@ -138,21 +161,13 @@ export type TriagePatch = Partial<{
   falsePositiveReason: string | null;
 }>;
 
-export type RunStatus = "running" | "succeeded" | "failed";
-export type HealthRun = { id: string; section: SectionKey; status: RunStatus; message: string | null; startedAt: string; finishedAt: string | null };
-
-export type SyncReport = { section: SectionKey; result: SectionResult; findings: { created: number; refreshed: number; reopened: number; resolved: number } | null };
-
-export type SeverityBand = { severity: Severity; label: string; range: string; meaning: string };
-export type RegistryRule = { ruleKey: string; section: FindingSection; title: string; threshold: string };
-export type SeverityRegistry = { bands: SeverityBand[]; rules: RegistryRule[] };
-
 export type NavigateTarget = { nodeKey: string; typeKey: string; label: string; fqn: string };
 
 export type RemediationFilters = {
-  sections?: FindingSection[];
+  sections?: SectionKey[];
   severities?: Severity[];
   statuses?: FindingStatus[];
+  kind?: FindingKind;
   owner?: string;
   search?: string;
   overdue?: boolean;
@@ -168,17 +183,12 @@ export function healthApi(connectionId: string) {
   const finding = (id: string) => `${base}/findings/${encodeURIComponent(id)}`;
   return {
     key: connectionId,
-    summary: () => api.get<HealthSummary>(`${base}/summary`).then((r) => r.data),
-    section: (section: SectionKey) => api.get<SectionResult>(`${base}/${section}`).then((r) => r.data),
-    drilldown: (section: SectionKey, metricKey: string) => api.get<DrilldownResult>(`${base}/${section}/drilldown`, { params: { metricKey } }).then((r) => r.data),
-    trend: (section: SectionKey) => api.get<{ points: TrendPoint[] }>(`${base}/trend`, { params: { section } }).then((r) => r.data.points),
-    registry: () => api.get<SeverityRegistry>(`${base}/severity-registry`).then((r) => r.data),
-    sync: (section: SectionKey) => api.post<SyncReport>(`${base}/sync/${section}`).then((r) => r.data),
-    dataRun: () => api.get<{ run: HealthRun | null }>(`${base}/data/run`).then((r) => r.data.run),
-    startDataRun: () => api.post<{ run: HealthRun; started: boolean }>(`${base}/data/run`).then((r) => r.data),
+    overview: () => api.get<Overview>(`${base}/overview`).then((r) => r.data),
+    trend: () => api.get<{ points: TrendPoint[] }>(`${base}/trend`).then((r) => r.data.points),
+    methodology: () => api.get<Methodology>(`${base}/methodology`).then((r) => r.data),
+    // Re-reads the org's live settings against the latest scan and brings the findings up to date.
+    assess: () => api.post(`${base}/assess`).then((r) => r.data),
     findings: (params: Record<string, string>) => api.get<RemediationPage>(`${base}/findings`, { params }).then((r) => r.data),
-    remediation: (params: Record<string, string>) => api.get<RemediationPage>(`${base}/remediation`, { params }).then((r) => r.data),
-    remediationSummary: () => api.get<RemediationSummary>(`${base}/remediation/summary`).then((r) => r.data),
     exportCsv: (params: Record<string, string>) => api.get<Blob>(`${base}/remediation/export`, { params, responseType: "blob" }),
     finding: (id: string) => api.get<FindingDetail>(finding(id)).then((r) => r.data),
     related: (id: string) => api.get<{ findings: FindingRow[] }>(`${finding(id)}/related`).then((r) => r.data.findings),

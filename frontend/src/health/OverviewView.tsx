@@ -1,84 +1,93 @@
-import { Alert, Box, CircularProgress, Stack, Typography } from "@mui/material";
-import { useQuery } from "@tanstack/react-query";
+import { Alert, Box, CircularProgress, Grid, Paper, Stack, Typography } from "@mui/material";
 import { errorMessage } from "../explorer/nodeStyle";
-import type { HealthApi, SectionKey, SummaryCard } from "./healthApi";
-import { relativeTime, scoreText, severityLabel } from "./healthFormat";
-import { ScoreRing, SeverityBadge, useSeverityColor } from "./healthParts";
+import type { AreaPosture, Fact, HealthApi, Overview, SectionKey } from "./healthApi";
+import { POSTURE_STYLE, SECTION_LABEL, areaState, openRiskText, partialText, type AreaState } from "./healthFormat";
+import { AssessButton, CoveragePanel, PostureCard, StatusPill } from "./healthParts";
+import { useMethodology, useOverview, useTrend } from "./healthQueries";
 
-type Props = { api: HealthApi; onOpenSection: (section: SectionKey) => void };
+type Props = { api: HealthApi; onOpenArea: (section: SectionKey) => void; onOpenMethodology: () => void };
 
-function CategoryCard({ card, onOpen }: { card: SummaryCard; onOpen: () => void }) {
-  const color = useSeverityColor()(card.severity);
-  const hasScore = card.score !== null;
+function AreaCard({ area, blurb, state, facts, onOpen }: { area: AreaPosture; blurb: string; state: AreaState; facts: Fact[]; onOpen: () => void }) {
   return (
     <Box
       component="button"
       onClick={onOpen}
-      sx={{ textAlign: "left", font: "inherit", color: "inherit", bgcolor: "background.paper", border: 1, borderColor: "divider", borderRadius: 3, p: 2, cursor: "pointer", "&:hover": { borderColor: "primary.main" } }}
+      sx={{ textAlign: "left", font: "inherit", color: "inherit", bgcolor: "background.paper", border: 1, borderColor: "divider", borderRadius: 3, p: 2, cursor: "pointer", "&:hover": { borderColor: "primary.main" }, display: "flex", flexDirection: "column", gap: 1 }}
     >
-      <Stack direction="row" gap={2} alignItems="center">
-        {card.scored ? (
-          <ScoreRing score={card.score} severity={card.severity} size={64} />
-        ) : (
-          <Box sx={{ width: 64, height: 64, borderRadius: "50%", border: 3, borderColor: hasScore ? color : "divider", flexShrink: 0 }} />
-        )}
-        <Box sx={{ minWidth: 0 }}>
-          <Typography variant="subtitle1" fontWeight={600}>
-            {card.label}
+      <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}>
+        <Typography variant="subtitle1" fontWeight={600}>
+          {SECTION_LABEL[area.section]}
+        </Typography>
+        {state.none ? (
+          <Typography variant="caption" color="text.secondary">
+            Not assessed
           </Typography>
-          {card.scored ? <SeverityBadge severity={card.severity} /> : <Typography variant="caption" color="text.secondary">Not scored</Typography>}
-        </Box>
+        ) : (
+          <StatusPill status={area.status} />
+        )}
       </Stack>
-      <Typography variant="body2" sx={{ mt: 1.5 }}>
-        {card.topSignal ?? card.note}
-      </Typography>
       <Typography variant="caption" color="text.secondary">
-        {card.computedAt ? `Updated ${relativeTime(card.computedAt)}` : card.live ? "Not run yet" : "Not available yet"}
-        {card.complete ? "" : " · incomplete"}
+        {blurb}
       </Typography>
+      <Typography variant="body2">
+        {state.none ? `None of this area's checks could run. Needs ${state.needs.join(", ") || "a scan or a live read"}.` : openRiskText(area.open)}
+        {!state.none && area.improvements > 0 ? ` · ${area.improvements} improvement${area.improvements === 1 ? "" : "s"}` : ""}
+      </Typography>
+      {state.partial && (
+        <Typography variant="caption" sx={{ color: POSTURE_STYLE.warning.fg }}>
+          {partialText(state)}
+        </Typography>
+      )}
+      {facts.slice(0, 3).map((f) => (
+        <Typography key={f.label} variant="caption" color="text.secondary">
+          {f.label}: <b>{f.value}</b>
+        </Typography>
+      ))}
     </Box>
   );
 }
 
-export function OverviewView({ api, onOpenSection }: Props) {
-  const summary = useQuery({ queryKey: ["health-summary", api.key], queryFn: () => api.summary() });
-  if (summary.isLoading) return <CircularProgress size={24} />;
-  if (summary.isError || !summary.data) return <Alert severity="error">{errorMessage(summary.error)}</Alert>;
-  const { findings } = summary.data;
-  // The Overview itself is not a category; its card only carries the roll-up.
-  const cards = summary.data.cards.filter((c) => c.section !== "overview");
-
-  const stats: Array<[string, number]> = [
-    ["Active findings", findings.active],
-    ["Critical", findings.activeBySeverity.critical],
-    ["Warning", findings.activeBySeverity.warning],
-    ["Overdue", findings.overdue],
-    ["Unassigned", findings.unassigned],
-    ["Risk expiring soon", findings.riskExpiringSoon],
-  ];
-
+function Body({ api, overview, onOpenArea, onOpenMethodology }: Props & { overview: Overview }) {
+  const trend = useTrend(api);
+  const methodology = useMethodology(api);
+  const blurbs = new Map((methodology.data?.sections ?? []).map((s) => [s.key, s.blurb]));
   return (
     <Stack gap={2.5}>
-      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 1.5 }}>
-        {stats.map(([label, value]) => (
-          <Box key={label} sx={{ bgcolor: "background.paper", border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
-            <Typography variant="caption" color="text.secondary">
-              {label}
-            </Typography>
-            <Typography variant="h6">{scoreText(value)}</Typography>
-          </Box>
+      <Grid container spacing={3}>
+        <Grid item xs={12} md={4}>
+          <PostureCard overview={overview} points={trend.data ?? []} onMethodology={onOpenMethodology} />
+        </Grid>
+        <Grid item xs={12} md={8}>
+          <CoveragePanel overview={overview} />
+        </Grid>
+      </Grid>
+      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 2 }}>
+        {overview.posture.areas.map((area) => (
+          <AreaCard key={area.section} area={area} blurb={blurbs.get(area.section) ?? ""} state={areaState(overview, area.section)} facts={overview.facts.filter((f) => f.section === area.section)} onOpen={() => onOpenArea(area.section)} />
         ))}
       </Box>
-      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 2 }}>
-        {cards.map((card) => (
-          <CategoryCard key={card.section} card={card} onOpen={() => onOpenSection(card.section)} />
-        ))}
-      </Box>
-      {cards.some((c) => !c.complete && c.computedAt) && (
-        <Alert severity="warning">
-          Some sections are incomplete ({cards.filter((c) => !c.complete && c.computedAt).map((c) => `${c.label}: ${severityLabel(c.severity)}`).join(", ")}). Open them for details.
-        </Alert>
-      )}
     </Stack>
   );
+}
+
+// Org Health overview: the same posture the Dashboard shows (both read one overview), plus what was and was not
+// assessed and a card for each area to open.
+export function OverviewView(props: Props) {
+  const overview = useOverview(props.api);
+  if (overview.isLoading) return <CircularProgress size={24} />;
+  if (overview.isError || !overview.data) return <Alert severity="error">{errorMessage(overview.error)}</Alert>;
+  if (!overview.data.assessed) {
+    return (
+      <Paper sx={{ p: 4, textAlign: "center" }}>
+        <Typography variant="h6" gutterBottom>
+          Not assessed yet
+        </Typography>
+        <Typography color="text.secondary" sx={{ mb: 2 }}>
+          Nothing has been checked against Salesforce security guidance yet. An assessment runs after every scan; you can also run one now.
+        </Typography>
+        <AssessButton api={props.api} label="Assess now" />
+      </Paper>
+    );
+  }
+  return <Body {...props} overview={overview.data} />;
 }

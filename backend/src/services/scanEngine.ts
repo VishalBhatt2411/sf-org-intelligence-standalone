@@ -8,7 +8,7 @@ import { runGraphStage, type SectionCoverage } from "../graph/graphStage";
 import type { ApexMeta } from "../graph/scanners/inputs";
 import { hasNoiseSuffix } from "../graph/scope";
 import { resolveGraphSettings } from "../graph/settings";
-import { healthService } from "../health/defaultHealthService";
+import { assessmentService } from "../health/defaultAssessmentService";
 
 // A section returns its item count, or a count with a coverage note when it knows it saw less than all.
 type SectionOutcome = number | { count: number; coverage: SectionCoverage["coverage"]; detail?: string | null };
@@ -662,7 +662,6 @@ export async function runScan(connectionId: string) {
   }
 
   // The graph is derived from what the sections just stored. Its failure must not lose the scan.
-  let graphBuilt = false;
   try {
     const connection = await prisma.salesforceConnection.findUnique({ where: { id: connectionId }, select: { graphSettings: true } });
     const result = await runGraphStage({
@@ -676,7 +675,6 @@ export async function runScan(connectionId: string) {
     });
     for (const r of result.records) await prisma.scanResult.create({ data: { scanId: scan.id, ...r } });
     if (result.degraded) degraded = true;
-    graphBuilt = true;
   } catch (err) {
     console.warn("graph stage failed:", (err as Error).message);
     await prisma.scanResult.create({
@@ -685,16 +683,10 @@ export async function runScan(connectionId: string) {
     degraded = true;
   }
 
-  // Org Health reads the fresh graph. A graph that failed to build is not analysed (it would be stale), and a
-  // health failure never fails the scan.
-  if (graphBuilt) {
-    try {
-      await healthService.syncAfterScan(connectionId);
-    } catch (err) {
-      console.warn("org health sync after scan failed:", (err as Error).message);
-    }
-  }
-
   await prisma.scan.update({ where: { id: scan.id }, data: { status: degraded ? "completed_with_errors" : "completed", finishedAt: new Date() } });
+
+  // The assessment reads the latest completed scan, so it runs once this one is marked complete. A section the
+  // scan could not read is reported as not assessed, and an assessment failure never fails the scan.
+  await assessmentService.assessAfterScan(connectionId);
   return scan.id;
 }

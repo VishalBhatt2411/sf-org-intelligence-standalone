@@ -1,7 +1,7 @@
 import { Box, Chip, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, Typography } from "@mui/material";
 import type { FindingRow } from "./healthApi";
-import { SECTION_LABEL, STATUS_LABEL, formatDate, scoreText } from "./healthFormat";
-import { SeverityBadge } from "./healthParts";
+import { SECTION_LABEL, STATUS_LABEL, formatDate } from "./healthFormat";
+import { FindingBadge } from "./healthParts";
 
 type Props = {
   rows: FindingRow[];
@@ -11,13 +11,13 @@ type Props = {
   empty?: string;
 };
 
-const COLUMNS: Array<{ key: string; label: string; sortable: boolean; align?: "right" }> = [
+const COLUMNS: Array<{ key: string; label: string; sortable: boolean }> = [
   { key: "severity", label: "Severity", sortable: true },
   { key: "title", label: "Finding", sortable: true },
   { key: "status", label: "Status", sortable: true },
   { key: "owner", label: "Owner", sortable: false },
   { key: "dueDate", label: "Due", sortable: true },
-  { key: "score", label: "Score", sortable: true, align: "right" },
+  { key: "firstDetectedAt", label: "First seen", sortable: true },
 ];
 
 export function FindingsTable({ rows, onOpen, sort, showSection = true, empty = "No findings." }: Props) {
@@ -34,7 +34,7 @@ export function FindingsTable({ rows, onOpen, sort, showSection = true, empty = 
         <TableHead>
           <TableRow>
             {COLUMNS.map((c) => (
-              <TableCell key={c.key} align={c.align} sortDirection={sort?.key === c.key ? sort.direction : false}>
+              <TableCell key={c.key} sortDirection={sort?.key === c.key ? sort.direction : false}>
                 {sort && c.sortable ? (
                   <TableSortLabel active={sort.key === c.key} direction={sort.key === c.key ? sort.direction : "asc"} onClick={() => sort.onChange(c.key)}>
                     {c.label}
@@ -50,7 +50,7 @@ export function FindingsTable({ rows, onOpen, sort, showSection = true, empty = 
           {rows.map((row) => (
             <TableRow key={row.id} hover onClick={() => onOpen(row.id)} sx={{ cursor: "pointer" }}>
               <TableCell>
-                <SeverityBadge severity={row.severity} />
+                <FindingBadge kind={row.kind} severity={row.severity} />
               </TableCell>
               <TableCell sx={{ maxWidth: 420 }}>
                 <Typography variant="body2" fontWeight={600}>
@@ -58,7 +58,8 @@ export function FindingsTable({ rows, onOpen, sort, showSection = true, empty = 
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
                   {showSection ? `${SECTION_LABEL[row.section]} · ` : ""}
-                  {row.componentLabel} · {row.measured}
+                  {row.componentLabel}
+                  {row.measured ? ` · ${row.measured}` : ""}
                 </Typography>
               </TableCell>
               <TableCell>
@@ -68,7 +69,7 @@ export function FindingsTable({ rows, onOpen, sort, showSection = true, empty = 
               </TableCell>
               <TableCell>{row.owner ?? "Unassigned"}</TableCell>
               <TableCell>{formatDate(row.dueDate)}</TableCell>
-              <TableCell align="right">{scoreText(row.score)}</TableCell>
+              <TableCell>{formatDate(row.firstDetectedAt)}</TableCell>
             </TableRow>
           ))}
         </TableBody>

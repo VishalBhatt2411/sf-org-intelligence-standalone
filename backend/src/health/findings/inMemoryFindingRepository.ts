@@ -6,6 +6,7 @@ const toRow = (f: StoredFinding): FindingRow => ({
   id: f.id,
   section: f.section,
   ruleKey: f.ruleKey,
+  kind: f.kind,
   componentKey: f.componentKey,
   componentType: f.componentType,
   componentLabel: f.componentLabel,
@@ -34,10 +35,8 @@ export class InMemoryFindingRepository implements FindingRepository {
     return [...this.findings.values()].filter((f) => f.connectionId === connectionId);
   }
 
-  async syncView(connectionId: string, section: FindingSection): Promise<SyncView[]> {
-    return this.of(connectionId)
-      .filter((f) => f.section === section)
-      .map(({ id, fingerprint, status, resolvedAt }) => ({ id, fingerprint, status, resolvedAt }));
+  async syncView(connectionId: string): Promise<SyncView[]> {
+    return this.of(connectionId).map(({ id, fingerprint, ruleKey, status, resolvedAt }) => ({ id, fingerprint, ruleKey, status, resolvedAt }));
   }
 
   async insertMany(connectionId: string, findings: NewFinding[]): Promise<void> {

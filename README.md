@@ -2,18 +2,23 @@
 
 Connect a Salesforce org, scan its metadata, and get:
 
-- **Technical debt findings** from rule-based checks, each with an AI (Claude, OpenAI or Gemini) explanation and fix recommendation.
+- **An assessment of the org** (Dashboard, Org Health, Findings): one set of 28 checks over security-relevant access and
+  sharing, org security settings (against Salesforce's own Health Check), Apex/LWC/Visualforce, automation and capacity.
+  Every finding is a *risk* (scored) or an *improvement* (never scored), carries its evidence, why it matters and how to
+  fix it, and has a severity that is derived from stated facts, not picked. See `docs/Assessment.md`.
 - **Graph Explorer**: a visual map of the org (objects, fields, Apex, flows, permissions) with Object, Field and Record lenses, an Intelligence Panel and directional impact analysis.
-- **Org Health**: scored Metadata, Code and Data health, plus Automation, Security and Storage facts, with a triaged findings queue.
+- **Components**: what the scan found, with where each is used, Setup links and an optional AI explanation.
+- **Reports**: PDF and Excel of the same assessment the screens show.
 
-The Graph Explorer and Org Health are ported from the Salesforce-native Org Intelligence Platform (design and scope in `docs/PortDesign.md`).
+The Graph Explorer is ported from the Salesforce-native Org Intelligence Platform (design and scope in `docs/PortDesign.md`;
+its Org Health section is superseded by `docs/Assessment.md`).
 
 - [Architecture](#architecture)
 - [Local development](#local-development)
 - [Configuration reference](#configuration-reference)
 - [Deploying to production](#deploying-to-production)
 - [Sign-in and sessions](#sign-in-and-sessions)
-- [Graph Explorer and Org Health](#graph-explorer-and-org-health)
+- [Assessment, Graph Explorer and Org Health](#assessment-graph-explorer-and-org-health)
 - [Limitations](#limitations)
 - [Tests and CI](#tests-and-ci)
 
@@ -25,7 +30,7 @@ Browser ──► frontend (React, built to static files, served by nginx)
    └──────► backend (Node + Express) ──► PostgreSQL        (scan results, graph, health, encrypted tokens)
                     │
                     └──────────────────► Salesforce APIs    (OAuth, REST, Tooling, Metadata)
-                    └──────────────────► AI provider        (optional "Explain" button)
+                    └──────────────────► AI provider        (optional: "Explain" on the Components page)
 ```
 
 | Part | Stack |
@@ -34,7 +39,7 @@ Browser ──► frontend (React, built to static files, served by nginx)
 | `frontend/` | React 18, Vite, TypeScript, MUI 6, React Query |
 | Packaging | npm workspaces, Docker Compose (Postgres + backend + nginx) |
 
-Layout: `backend/src/{routes,services,graph,health,analysis}`, `backend/prisma` (schema and migrations),
+Layout: `backend/src/{routes,services,graph,health}`, `backend/prisma` (schema and migrations),
 `frontend/src/{explorer,health,pages}`, `docs/` (design notes), `.github/workflows/ci.yml`.
 
 ## Local development
@@ -44,7 +49,7 @@ Prerequisites: Node 22.19 or newer (24 LTS recommended), PostgreSQL 14+, and (fo
 
 1. Create an empty PostgreSQL database.
 2. `cp backend/.env.example backend/.env` and `cp frontend/.env.example frontend/.env`, then set `DATABASE_URL` in
-   `backend/.env`. Add an `ANTHROPIC_API_KEY` (or another provider's key) if you want the AI Explain button.
+   `backend/.env`. Add an `ANTHROPIC_API_KEY` (or another provider's key) if you want the optional AI explanation of a component.
 3. Generate the two secrets and put them in `backend/.env` as `JWT_SECRET` and `TOKEN_ENCRYPTION_KEY`:
    ```bash
    node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
@@ -86,7 +91,7 @@ In production the server **refuses to start** and lists whatever is missing from
 | `SF_SANDBOX_CLIENT_ID` / `SF_SANDBOX_CLIENT_SECRET` | one pair at least | Same, for sandboxes (a sandbox has its own Connected App) |
 | `PORT` | no (4000) | Backend port |
 | `TRUST_PROXY` | behind a proxy | Number of reverse proxies in front of the backend (`1` for one). Needed so rate limiting sees real client addresses |
-| `AI_PROVIDER`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENAI_MODEL`, `GEMINI_MODEL` | no | AI Explain. Set the key for the provider you pick |
+| `AI_PROVIDER`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENAI_MODEL`, `GEMINI_MODEL` | no | Optional AI explanation of a component. Set the key for the provider you pick |
 
 Frontend setting: `VITE_API_URL`, the public URL of the backend. It is **compiled into the bundle at build time**, so
 change it and rebuild (`docker compose build frontend`) rather than restarting.
@@ -103,7 +108,7 @@ This is the path verified by CI: GitHub Actions builds the images and boots the 
   (backend). The login cookie is `SameSite=Lax`, so a web app and API on unrelated domains cannot share a session.
 - **HTTPS** on both. The session cookie is `Secure` in production, so plain `http://` only works on `localhost`.
 - A Salesforce user who can create a Connected App in the org being analysed (System Administrator is simplest).
-- Optionally, an API key for the AI Explain button.
+- Optionally, an API key for the component explanation.
 
 ### 1. Create the Salesforce Connected App (once per org)
 
@@ -191,8 +196,8 @@ Open `https://app.example.com`, choose **Production** (or **Sandbox**), log in t
 | Restore | `docker compose exec -T db psql -U postgres sf_tech_debt < backup.sql` |
 | Stop | `docker compose down` (add `-v` only to delete the database volume) |
 
-Run **exactly one backend instance**. Scheduled scans, the Data check and the in-flight OAuth login are kept in the
-backend process's memory, so several replicas would repeat scans and could lose a login half-way. Migrations also run
+Run **exactly one backend instance**. Scheduled scans, the one-assessment-at-a-time guard and the in-flight OAuth login
+are kept in the backend process's memory, so several replicas would repeat scans and could lose a login half-way. Migrations also run
 on every boot, which assumes a single instance.
 
 ### Without Docker
@@ -244,11 +249,35 @@ existing sessions stay valid. Signing in to a **different** org replaces the con
 data, and ends other people's sessions (they get "connection no longer exists" until they sign in again). Logging out
 deletes the connection and its data.
 
-## Graph Explorer and Org Health
+## Assessment, Graph Explorer and Org Health
 
-Both are fed by every scan: a scan builds a per-connection metadata graph (nodes and edges in Postgres), then
-refreshes the scan-based Org Health sections. A graph failure marks the scan `completed_with_errors`; a health failure
-is only logged. Design and the reasons for each change from the source are in `docs/PortDesign.md`.
+Both are fed by every scan: a scan builds a per-connection metadata graph (nodes and edges in Postgres), then runs the
+assessment over what it found. A graph failure marks the scan `completed_with_errors`; an assessment failure is only
+logged and never fails the scan. Design and the reasons for each change from the source are in `docs/PortDesign.md`.
+
+**Assessment** (`backend/src/health`, `frontend/src/health`, full method in [`docs/Assessment.md`](docs/Assessment.md)).
+The Dashboard, Org Health, the Findings queue, the nav badge and the PDF/Excel report all read one assessment, so they
+cannot disagree.
+
+- **Severity is derived.** A check states impact, reach and evidence; one table rates them. *Critical* needs a confirmed
+  condition that people outside the company can reach, so it is rare, and a pattern is at most Medium. Each finding shows
+  the three facts under "Why this severity".
+- **Risks and improvements are different.** Only risks lower the score. Housekeeping and retired features (for example
+  Workflow Rules) are improvements: listed, never scored.
+- **The score is small and explainable:** 100 minus points per rule (Critical 25, High 10, Medium 4, Low 1, with
+  diminishing weight for repeats of one rule), bands Healthy at 80+, Needs attention 55-79, At risk below 55. Any
+  critical means At risk; any high keeps it from Healthy. Accepted risks, false positives and resolved findings do not
+  count, and an accepted risk reopens when its expiry passes.
+- **Not assessed is not passed.** A check whose evidence could not be read (a Tooling call that failed, a scan section
+  that errored) is reported as not assessed, says what it needed, and never clears a finding. The score shows "Based on
+  N of M checks".
+- **Org Health** has an overview, one tab per area (Access & Sharing, Org Security Settings, Apex/LWC/Visualforce,
+  Automation, Capacity) and a **Methodology** tab that renders the rules, the rubric and the limits from the code.
+- **Findings** can be triaged (status, owner, due date, notes, compensating control, risk acceptance, false positive
+  with a reason) with an audit history, filtered, sorted, paged and exported as CSV, and "Open in Graph Explorer" jumps
+  from a finding to its node.
+- **Assess** runs after every scan. **Re-assess** reads the org's live settings (Health Check, who holds powerful
+  permissions, user types, storage limits; all read-only) and re-applies every check to the latest scan, with no new scan.
 
 **Graph Explorer** (`frontend/src/explorer`, `backend/src/graph`) has three lenses:
 
@@ -260,38 +289,31 @@ is only logged. Design and the reasons for each change from the source are in `d
 
 Search, expand/collapse, hub clustering, a mini-map, breadcrumbs, dark canvas and directional impact analysis are included. The graph is read lazily (expansion capped at 500 nodes, impact at 150). To give the diagram room, the navigation collapses to an icon rail on the Graph Explorer tab (toggle it with the button at the top of the rail; the choice is remembered), and a fitted diagram re-fits when the pane resizes.
 
-**Org Health** (`frontend/src/health`, `backend/src/health`): Metadata, Code and Data are scored; Automation and
-Security show facts; Storage reports limits. Scan-based sections update with each scan or on **Refresh**; Security
-and Storage read Salesforce live; the **Data check** runs in the background and is polled. Findings carry evidence,
-risk and remediation and can be triaged (status, owner, due date, notes, risk acceptance) with a change history.
-The Remediation tab filters, sorts, pages and exports the queue as CSV, and "Open in Graph Explorer" jumps from a
-finding to its node.
-
 API (all behind the session cookie):
 
 | Prefix | Routes |
 |---|---|
 | `/connections/:connectionId/graph` | `search`, `browse`, `summary`, `objects/:apiName/fields`, `nodes/:key`, `nodes/:key/expand`, `nodes/:key/impact` (plus record-mode routes) |
-| `/connections/:connectionId/health` | `summary`, `severity-registry`, `trend`, `:section`, `:section/drilldown`, `sync/:section`, `data/run`, `findings`, `findings/:id`, `remediation`, `remediation/summary`, `remediation/export` |
-| `/scans`, `/findings`, `/connections` | scans, components, exports, finding status and AI explanations, scheduling |
-
-Scores are computed on the server (Good >= 70, Warning >= 40, Critical < 40). Thresholds are defaults in
-`HealthConfig` (`backend/src/health/config.ts`); there is no admin screen for them yet.
+| `/connections/:connectionId/health` | `overview`, `trend`, `methodology`, `assess` (POST), `findings`, `findings/:id` (GET, PATCH), `findings/:id/{related,history,navigate}`, `remediation`, `remediation/summary`, `remediation/export` |
+| `/scans`, `/connections` | scans, components, report export (`/scans/:id/export?format=pdf\|xlsx`), component explanation, scheduling |
 
 ## Limitations
 
 - **One connection, one backend instance** (see above). Not multi-tenant.
-- Debt checks for SOQL/DML in loops and complexity are regex and brace-depth heuristics, not an Apex parser.
+- The Apex, LWC and Visualforce checks read source text per class; they are heuristics, not a parser, and do not follow
+  input passed from one class to another. Managed-package code is hidden by Salesforce and is not assessed, and test code
+  and deactivated classes and triggers are not judged for how they behave at run time. Each finding says whether it is a
+  precise match or a pattern (`docs/Assessment.md`, "Known limits" and "How the code checks are limited, on purpose").
 - The scan covers custom objects plus a standard-object allowlist (`backend/src/services/scanEngine.ts`) to avoid
   hundreds of describe calls per scan.
 - Graph Explorer: Field mode lists relationship fields only; "Highlight on Graph" works in Object mode only; Record
   mode has no field breakdown; the canvas opens at 100% zoom (use **Fit to Screen**).
-- The frontend has pure-function tests but no browser (DOM) tests. The full flow (connect, scan, Graph Explorer in
-  all three lenses, every Org Health section including the live Security, Data and Storage reads, and finding
-  triage) was exercised by hand against a Developer Edition org; other org shapes (very large orgs, orgs with
-  restricted permissions) have not been.
-- Not in v1: test coverage in Code Health, field-level security and Health Check score in Security, duplicate-rule
-  integration in Data Health, Hierarchy Manager.
+- The frontend has pure-function tests but no browser (DOM) tests. The scan, Graph Explorer in all three lenses and the
+  assessment screens were exercised by hand in a browser against a Developer Edition org's stored scan. **The
+  assessment's live Salesforce reads (Health Check, permission holders, user types, limits) have not yet been run against
+  a real org**: run **Assess now** once after deploying and confirm on Org Health that no check is listed as not
+  assessed. Other org shapes (very large orgs, orgs with restricted permissions) have not been tried.
+- Not in v1: Hierarchy Manager; checks that need to parse Apex fully (cross-class data flow).
 
 ## Tests and CI
 
@@ -305,4 +327,4 @@ npm run build -w backend && npm run build -w frontend
 whole stack (`docker-smoke`): readiness endpoint, the web app and its client-side routes, and a 401 for an
 unauthenticated API call.
 
-Roadmap: V2 adds automation dependency maps and PDF reports; V3 adds AI chat, documentation generation and root-cause analysis on top of the graph.
+Roadmap: V2 adds automation dependency maps; V3 adds AI chat, documentation generation and root-cause analysis on top of the graph.

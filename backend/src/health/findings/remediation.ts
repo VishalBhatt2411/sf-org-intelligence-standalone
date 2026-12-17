@@ -1,5 +1,5 @@
 import { HealthInputError } from "../errors";
-import { FINDING_SECTIONS, FINDING_STATUSES, isFindingSection, isFindingStatus, severityRank, type FindingSection, type FindingStatus, type Severity } from "../types";
+import { FINDING_SECTIONS, FINDING_STATUSES, SEVERITIES, isFindingSection, isFindingStatus, isSeverity, severityRank, type FindingKind, type FindingSection, type FindingStatus, type Severity } from "../types";
 import { isOverdue, isRiskAcceptanceExpired, type FindingRow } from "./findingTypes";
 
 // The remediation queue: every finding of a connection, filtered, sorted and paged. Rows are loaded lean
@@ -20,6 +20,8 @@ export type RemediationQuery = {
   sections?: FindingSection[];
   severities?: Severity[];
   statuses?: FindingStatus[];
+  // Risks drive the score; improvements are reported but not scored.
+  kind?: FindingKind;
   // Case-insensitive owner name, or "unassigned".
   owner?: string;
   search?: string;
@@ -62,6 +64,12 @@ function whole(name: string, raw: unknown, fallback: number, min: number, max: n
   return n;
 }
 
+function kindOf(raw: unknown): FindingKind | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  if (raw === "risk" || raw === "improvement") return raw;
+  throw new HealthInputError("kind must be risk or improvement");
+}
+
 export function parseRemediationQuery(raw: Record<string, unknown>, defaults: { limit?: number } = {}): RemediationQuery {
   const sortRaw = raw.sort ?? "severity";
   if (typeof sortRaw !== "string" || !(SORT_KEYS as readonly string[]).includes(sortRaw)) throw new HealthInputError(`sort must be one of: ${SORT_KEYS.join(", ")}`);
@@ -73,8 +81,9 @@ export function parseRemediationQuery(raw: Record<string, unknown>, defaults: { 
   if ((owner !== undefined && typeof owner !== "string") || (search !== undefined && typeof search !== "string")) throw new HealthInputError("owner and search must be single values");
   return {
     sections: list("sections", raw.sections, isFindingSection) as FindingSection[] | undefined,
-    severities: list("severities", raw.severities, (v) => v === "good" || v === "warning" || v === "critical") as Severity[] | undefined,
+    severities: list("severities", raw.severities, isSeverity) as Severity[] | undefined,
     statuses: list("statuses", raw.statuses, isFindingStatus) as FindingStatus[] | undefined,
+    kind: kindOf(raw.kind),
     owner: owner?.trim() || undefined,
     search: search?.trim().slice(0, 200) || undefined,
     expiringRisk: flag("expiringRisk", raw.expiringRisk),
@@ -94,6 +103,7 @@ export function filterRows(rows: FindingRow[], q: RemediationQuery, now: Date): 
     .filter((r) => !q.sections || q.sections.includes(r.section))
     .filter((r) => !q.severities || q.severities.includes(r.severity))
     .filter((r) => !q.statuses || q.statuses.includes(r.status))
+    .filter((r) => !q.kind || r.kind === q.kind)
     .filter((r) => !owner || (owner === "unassigned" ? r.owner === null : r.owner?.toLowerCase() === owner))
     .filter((r) => !needle || [r.title, r.componentLabel, r.ruleKey, r.owner ?? ""].some((t) => t.toLowerCase().includes(needle)))
     .filter((r) => q.expiringRisk === undefined || (r.status === "risk_accepted" && r.riskAcceptanceExpiry !== null && r.riskAcceptanceExpiry.getTime() <= soon) === q.expiringRisk)
@@ -148,7 +158,11 @@ export type RemediationSummary = {
   active: number;
   byStatus: Record<string, number>;
   activeBySeverity: Record<Severity, number>;
+  // Risks are scored; improvements are reported and never scored.
+  activeByKind: Record<FindingKind, number>;
   activeBySection: Record<string, number>;
+  // Active findings per rule, so an area can show which checks found something and which found nothing.
+  activeByRule: Record<string, number>;
   overdue: number;
   unassigned: number;
   riskExpiringSoon: number;
@@ -163,8 +177,10 @@ export function summarize(rows: FindingRow[], now: Date): RemediationSummary {
     total: rows.length,
     active: 0,
     byStatus: Object.fromEntries(FINDING_STATUSES.map((s) => [s, 0])),
-    activeBySeverity: { critical: 0, warning: 0, good: 0 },
+    activeBySeverity: Object.fromEntries(SEVERITIES.map((s) => [s, 0])) as Record<Severity, number>,
+    activeByKind: { risk: 0, improvement: 0 },
     activeBySection: Object.fromEntries(FINDING_SECTIONS.map((s) => [s, 0])),
+    activeByRule: {},
     overdue: 0,
     unassigned: 0,
     riskExpiringSoon: 0,
@@ -180,7 +196,9 @@ export function summarize(rows: FindingRow[], now: Date): RemediationSummary {
     if (!ACTIVE.includes(r.status)) continue;
     out.active += 1;
     out.activeBySeverity[r.severity] += 1;
+    out.activeByKind[r.kind] += 1;
     out.activeBySection[r.section] += 1;
+    out.activeByRule[r.ruleKey] = (out.activeByRule[r.ruleKey] ?? 0) + 1;
     if (r.owner === null) out.unassigned += 1;
   }
   return out;
@@ -197,6 +215,7 @@ export function csvCell(value: string | number | Date | null | undefined): strin
 const CSV_COLUMNS: Array<[string, (r: RemediationRow) => string | number | Date | null]> = [
   ["Section", (r) => r.section],
   ["Rule", (r) => r.ruleKey],
+  ["Kind", (r) => r.kind],
   ["Title", (r) => r.title],
   ["Component", (r) => r.componentLabel],
   ["Component type", (r) => r.componentType],

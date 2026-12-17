@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Contributor, FindingCandidate, FindingSection, FindingStatus } from "../types";
+import type { FindingCandidate, FindingSection, FindingStatus, SeverityFactor } from "../types";
 
 // A stored finding: what a section proposed plus the triage state people add on top. Only the detection
 // fields are ever rewritten by a sync; the triage fields belong to the people working the finding.
@@ -32,6 +32,7 @@ export type FindingRow = Pick<
   | "id"
   | "section"
   | "ruleKey"
+  | "kind"
   | "componentKey"
   | "componentType"
   | "componentLabel"
@@ -51,7 +52,7 @@ export type FindingRow = Pick<
 >;
 
 // What a sync needs to decide each finding's fate.
-export type SyncView = Pick<StoredFinding, "id" | "fingerprint" | "status" | "resolvedAt">;
+export type SyncView = Pick<StoredFinding, "id" | "fingerprint" | "ruleKey" | "status" | "resolvedAt">;
 
 export type NewFinding = FindingCandidate & { fingerprint: string; lastRunId: string | null; detectedAt: Date };
 
@@ -62,7 +63,8 @@ export type FindingEvent = { id: string; findingId: string; field: string; oldVa
 export type NewFindingEvent = Omit<FindingEvent, "id">;
 
 export interface FindingRepository {
-  syncView(connectionId: string, section: FindingSection): Promise<SyncView[]>;
+  // Every stored finding of the connection: one assessment covers all sections.
+  syncView(connectionId: string): Promise<SyncView[]>;
   insertMany(connectionId: string, findings: NewFinding[]): Promise<void>;
   update(connectionId: string, id: string, data: FindingUpdate): Promise<StoredFinding | null>;
   // Mark many findings resolved in one write.
@@ -88,4 +90,4 @@ export const isRiskAcceptanceExpired = (f: Pick<StoredFinding, "status" | "riskA
 export const isOverdue = (f: Pick<StoredFinding, "status" | "dueDate">, now: Date): boolean =>
   f.dueDate !== null && f.dueDate.getTime() < now.getTime() && !CLOSED_STATUSES.includes(f.status) && f.status !== "risk_accepted";
 
-export const asContributors = (value: unknown): Contributor[] => (Array.isArray(value) ? (value as Contributor[]) : []);
+export const asFactors = (value: unknown): SeverityFactor[] => (Array.isArray(value) ? (value as SeverityFactor[]) : []);

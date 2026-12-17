@@ -47,7 +47,6 @@ model SalesforceConnection {
   graphEdges        GraphEdge[]
   healthFindings    OrgHealthFinding[]
   healthSnapshots   OrgHealthSnapshot[]
-  healthRuns        OrgHealthRun[]
 
   @@map("salesforce_connections")
 }
@@ -61,7 +60,6 @@ model Scan {
   finishedAt   DateTime?            @map("finished_at")
 
   results               ScanResult[]
-  findings              Finding[]
   objects               SfObject[]
   apexClasses           ApexClass[]
   triggers              ApexTrigger[]
@@ -94,25 +92,6 @@ model ScanResult {
   createdAt      DateTime @default(now()) @map("created_at")
 
   @@map("scan_results")
-}
-
-model Finding {
-  id              String             @id @default(uuid())
-  scanId          String             @map("scan_id")
-  scan            Scan               @relation(fields: [scanId], references: [id], onDelete: Cascade)
-  category        String
-  ruleKey         String             @map("rule_key")
-  severity        String
-  title           String
-  detail          String
-  componentType   String             @map("component_type")
-  componentName   String             @map("component_name")
-  status          String             @default("open")
-  assignedTo      String?            @map("assigned_to")
-  createdAt       DateTime           @default(now()) @map("created_at")
-  recommendations AiRecommendation[]
-
-  @@map("findings")
 }
 
 model SfObject {
@@ -325,17 +304,6 @@ model InstalledPackage {
   @@map("installed_packages")
 }
 
-model AiRecommendation {
-  id             String   @id @default(uuid())
-  findingId      String   @map("finding_id")
-  finding        Finding  @relation(fields: [findingId], references: [id], onDelete: Cascade)
-  explanation    String
-  recommendation String
-  createdAt      DateTime @default(now()) @map("created_at")
-
-  @@map("ai_recommendations")
-}
-
 // ---------------------------------------------------------------------------
 // Org Intelligence graph. One live graph per connection (not per scan): rows are
 // upserted by checksum on every scan and marked "stale" when a full snapshot of
@@ -414,7 +382,11 @@ model OrgHealthFinding {
   impact               String
   remediation          String
   validation           String
-  contributors         Json
+  // Why the severity is what it is: the rubric's inputs, as {factor, value} lines.
+  factors              Json
+  // risk counts toward the posture score; improvement is reported but never scored.
+  kind                 String                  @default("risk")
+  reference            String?
   owner                String?
   dueDate              DateTime?               @map("due_date")
   notes                String?
@@ -449,8 +421,8 @@ model OrgHealthFindingEvent {
   @@map("org_health_finding_events")
 }
 
-// The computed result of one section at one point in time; the newest per section is what the section
-// endpoints serve, and the series over time is the trend.
+// The posture of the org after each assessment (section "posture"): the score, the counts behind it and what
+// changed since the last assessment. The series over time is the trend.
 model OrgHealthSnapshot {
   id           String               @id @default(uuid())
   connectionId String               @map("connection_id")
@@ -463,19 +435,4 @@ model OrgHealthSnapshot {
 
   @@index([connectionId, section, createdAt])
   @@map("org_health_snapshots")
-}
-
-// A Data Health run (live sampling can take a while, so it runs in the background and is polled).
-model OrgHealthRun {
-  id           String               @id @default(uuid())
-  connectionId String               @map("connection_id")
-  connection   SalesforceConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
-  section      String
-  status       String               @default("running")
-  message      String?
-  startedAt    DateTime             @default(now()) @map("started_at")
-  finishedAt   DateTime?            @map("finished_at")
-
-  @@index([connectionId, section, startedAt])
-  @@map("org_health_runs")
 }

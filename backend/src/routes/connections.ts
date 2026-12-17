@@ -1,7 +1,6 @@
 import { Router } from "express";
 import { prisma } from "../prisma";
 import { getConnection, logout } from "../services/salesforce";
-import { computeHealthScore } from "../analysis";
 import { nextScanAtFor } from "../services/scheduler";
 import { SESSION_COOKIE } from "../services/userAuth";
 
@@ -29,22 +28,6 @@ connectionsRouter.get("/:id/org-info", async (req, res) => {
     edition: org?.OrganizationType ?? null,
     advancedDetailsUrl: `${conn.instanceUrl}/lightning/setup/CompanyProfileInfo/home`,
   });
-});
-
-connectionsRouter.get("/:id/health-history", async (req, res) => {
-  const scans = await prisma.scan.findMany({
-    where: { connectionId: req.params.id, status: { in: ["completed", "completed_with_errors"] } },
-    orderBy: { startedAt: "asc" },
-    select: { id: true, startedAt: true },
-  });
-  const history = await Promise.all(
-    scans.map(async (scan) => ({
-      scanId: scan.id,
-      startedAt: scan.startedAt,
-      overall: (await computeHealthScore(scan.id)).overall,
-    }))
-  );
-  res.json(history);
 });
 
 connectionsRouter.post("/:id/logout", async (req, res) => {

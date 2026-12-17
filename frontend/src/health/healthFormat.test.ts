@@ -1,53 +1,46 @@
 import { describe, expect, it } from "vitest";
-import type { FindingDetail, SectionResult } from "./healthApi";
+import type { FindingDetail, Overview } from "./healthApi";
 import {
   ACTIVE_STATUSES,
+  BUCKET_FILTER,
   DEFAULT_FILTERS,
+  POSTURE_STYLE,
+  SEVERITY_STYLE,
+  changeText,
+  deltaText,
+  describeEvent,
+  filtersFrom,
+  firstDirection,
+  formFromFinding,
   hasChanges,
-  isNotRun,
+  areaState,
+  hasGraphNode,
+  openRiskText,
   pageRange,
+  partialText,
   relativeTime,
   remediationParams,
-  scoreText,
-  severityColor,
-  severityLabel,
-  stateBanner,
+  setupLinkType,
+  totalOpen,
   trendDelta,
   triagePatch,
-  formFromFinding,
+  unassessedAreas,
 } from "./healthFormat";
-
-const section = (over: Partial<SectionResult> = {}): SectionResult => ({
-  section: "code",
-  label: "Code",
-  scored: true,
-  score: 80,
-  severity: "good",
-  basis: "scan",
-  computedAt: "2026-10-01T10:00:00.000Z",
-  coverage: { complete: true, note: "" },
-  kpis: [],
-  formula: null,
-  breakdown: { title: "", caption: "", columns: [], rows: [] },
-  heatmap: { columns: [], rows: [] },
-  facts: [],
-  unavailable: [],
-  ...over,
-});
 
 const finding = (over: Partial<FindingDetail> = {}): FindingDetail => ({
   id: "f1",
   connectionId: "c1",
   section: "code",
-  ruleKey: "r",
+  ruleKey: "Code.SoqlInLoop",
   ruleVersion: 1,
+  kind: "risk",
   componentKey: "k",
-  componentType: "ApexClass",
+  componentType: "Apex Class",
   componentLabel: "Hub",
   title: "t",
-  severity: "warning",
+  severity: "high",
   confidence: "high",
-  score: 5,
+  score: 10,
   status: "open",
   measured: "",
   expected: "",
@@ -65,27 +58,27 @@ const finding = (over: Partial<FindingDetail> = {}): FindingDetail => ({
   impact: "",
   remediation: "",
   validation: "",
-  contributors: [],
+  factors: [],
+  reference: null,
+  lastRunId: "s1",
   notes: null,
   compensatingControl: null,
   falsePositiveReason: null,
   ...over,
 });
 
-describe("labels and scores", () => {
-  it("names severities, with Not scored for none", () => {
-    expect(severityLabel("critical")).toBe("Critical");
-    expect(severityLabel(null)).toBe("Not scored");
+describe("labels", () => {
+  it("names the posture the way the Dashboard always has", () => {
+    expect(POSTURE_STYLE.good.label).toBe("Healthy");
+    expect(POSTURE_STYLE.warning.label).toBe("Needs attention");
+    expect(POSTURE_STYLE.critical.label).toBe("At risk");
   });
-  it("picks the colour for the theme", () => {
-    expect(severityColor("good", false)).toBe("#2e844a");
-    expect(severityColor("good", true)).toBe("#45c65a");
+  it("names all four severities", () => {
+    expect(Object.values(SEVERITY_STYLE).map((s) => s.label)).toEqual(["Critical", "High", "Medium", "Low"]);
   });
-  it("shows whole scores as integers, others to one decimal, null as a dash", () => {
-    expect(scoreText(72)).toBe("72");
-    expect(scoreText(72.46)).toBe("72.5");
-    expect(scoreText(null)).toBe("—");
-  });
+});
+
+describe("time and paging", () => {
   it("describes elapsed time", () => {
     const now = new Date("2026-10-08T12:00:00Z");
     expect(relativeTime(null, now)).toBe("never");
@@ -99,36 +92,131 @@ describe("labels and scores", () => {
     expect(pageRange(0, 25, 0)).toBe("0 findings");
     expect(pageRange(60, 25, 50)).toBe("51–60 of 60");
   });
-  it("computes the change since the previous point", () => {
+});
+
+describe("score movement", () => {
+  it("compares the last two assessments, and says nothing with fewer", () => {
     expect(trendDelta([{ score: 70 }])).toBeNull();
-    expect(trendDelta([{ score: 70 }, { score: null }, { score: 75.5 }])).toBe(5.5);
+    expect(trendDelta([{ score: 70 }, { score: 64 }, { score: 75 }])).toBe(11);
+  });
+  it("words the change", () => {
+    expect(deltaText(null)).toBeNull();
+    expect(deltaText(0)).toBe("no change since the last assessment");
+    expect(deltaText(1)).toBe("up 1 point since the last assessment");
+    expect(deltaText(-6)).toBe("down 6 points since the last assessment");
   });
 });
 
-describe("state banner", () => {
-  it("treats the epoch shell as not run", () => {
-    const shell = section({ computedAt: "1970-01-01T00:00:00.000Z", coverage: { complete: false, note: "Not run yet — run the check." } });
-    expect(isNotRun(shell)).toBe(true);
-    expect(stateBanner(shell)).toEqual({ kind: "info", message: "Not run yet — run the check.", details: [] });
+describe("counts", () => {
+  it("lists open risks worst first, and says so when there are none", () => {
+    expect(openRiskText({ critical: 0, high: 2, medium: 0, low: 1 })).toBe("2 high · 1 low");
+    expect(openRiskText({ critical: 0, high: 0, medium: 0, low: 0 })).toBe("No open risks");
+    expect(totalOpen({ critical: 1, high: 2, medium: 3, low: 4 })).toBe(10);
   });
-  it("warns about incomplete coverage and unreadable parts", () => {
-    expect(stateBanner(section({ coverage: { complete: false, note: "Partial scan" } }))?.kind).toBe("warning");
-    expect(stateBanner(section({ unavailable: ["ObjectPermissions"] }))?.details).toEqual(["ObjectPermissions"]);
-  });
-  it("shows nothing for a complete result", () => {
-    expect(stateBanner(section())).toBeNull();
+  it("describes what an assessment changed", () => {
+    expect(changeText({ created: 2, refreshed: 9, reopened: 1, resolved: 3 })).toBe("2 new, 1 reopened, 3 resolved");
+    expect(changeText({ created: 0, refreshed: 9, reopened: 0, resolved: 0 })).toBe("No change");
   });
 });
 
-describe("remediation query", () => {
-  it("opens on the active statuses", () => {
+describe("what the Dashboard groups open in the Findings list", () => {
+  it("is one filter per group, covering critical and high, medium and low, and improvements without overlap", () => {
+    expect(BUCKET_FILTER.actNow).toEqual({ kind: "risk", severities: ["critical", "high"] });
+    expect(BUCKET_FILTER.plan).toEqual({ kind: "risk", severities: ["medium", "low"] });
+    expect(BUCKET_FILTER.improve).toEqual({ kind: "improvement" });
+    const asked = [...(BUCKET_FILTER.actNow.severities ?? []), ...(BUCKET_FILTER.plan.severities ?? [])];
+    expect(new Set(asked).size).toBe(asked.length);
+  });
+  it("starts the list from the filter it was opened with, on top of the defaults", () => {
+    expect(filtersFrom(undefined)).toEqual(DEFAULT_FILTERS);
+    const f = filtersFrom(BUCKET_FILTER.actNow);
+    expect(f).toMatchObject({ kind: "risk", severities: ["critical", "high"], statuses: ACTIVE_STATUSES });
+    expect(filtersFrom(BUCKET_FILTER.improve)).toMatchObject({ kind: "improvement" });
+    expect(filtersFrom({ sections: ["access"], search: "x" })).toMatchObject({ sections: ["access"], search: "x", kind: "risk" });
+  });
+});
+
+describe("areas that were not assessed", () => {
+  const coverage = (assessed: number[]): Overview["areaCoverage"] =>
+    (["access", "settings", "code", "automation", "capacity"] as const).map((section, i) => ({ section, rules: 4, assessed: assessed[i] }));
+  it("is every area before the first assessment, so a quiet area never reads as healthy", () => {
+    expect([...unassessedAreas({ assessed: false, areaCoverage: coverage([0, 0, 0, 0, 0]) })]).toHaveLength(5);
+  });
+  it("is an area none of whose checks ran, not one with a check that could not run", () => {
+    expect([...unassessedAreas({ assessed: true, areaCoverage: coverage([3, 0, 4, 1, 0]) })]).toEqual(["settings", "capacity"]);
+  });
+});
+
+describe("how much of an area was assessed", () => {
+  const overview = {
+    assessed: true,
+    areaCoverage: [
+      { section: "access" as const, rules: 5, assessed: 2 },
+      { section: "settings" as const, rules: 1, assessed: 0 },
+      { section: "code" as const, rules: 8, assessed: 8 },
+    ],
+    skipped: [
+      { ruleKey: "a", title: "A", section: "access" as const, missing: ["Holders of powerful permissions (read live)"] },
+      { ruleKey: "b", title: "B", section: "access" as const, missing: ["Holders of powerful permissions (read live)", "User types (read live)"] },
+      { ruleKey: "c", title: "C", section: "settings" as const, missing: ["Salesforce Health Check (read live)"] },
+    ],
+  };
+  it("is partial when some checks could not run, and says which evidence was missing once", () => {
+    const state = areaState(overview, "access");
+    expect(state).toMatchObject({ none: false, partial: true, rules: 5, assessed: 2 });
+    expect(state.needs).toEqual(["Holders of powerful permissions (read live)", "User types (read live)"]);
+    expect(partialText(state)).toBe("2 of 5 checks ran");
+  });
+  it("has no status when none of its checks ran", () => {
+    expect(areaState(overview, "settings")).toMatchObject({ none: true, partial: false, needs: ["Salesforce Health Check (read live)"] });
+  });
+  it("is plainly assessed when every check ran", () => {
+    const state = areaState(overview, "code");
+    expect(state).toMatchObject({ none: false, partial: false, needs: [] });
+    expect(partialText(state)).toBe("");
+  });
+});
+
+describe("a finding's history", () => {
+  it("words a status change with the labels people see", () => {
+    expect(describeEvent({ field: "status", oldValue: "open", newValue: "false_positive", changedBy: "Sam" })).toBe("Status: Open → False positive (by Sam)");
+  });
+  it("credits the assessment for changes it made itself", () => {
+    expect(describeEvent({ field: "status", oldValue: "resolved", newValue: "open", changedBy: "system" })).toBe("Status: Resolved → Open (by the assessment)");
+  });
+  it("shows dates as days, empty values as none, and shortens long text", () => {
+    expect(describeEvent({ field: "dueDate", oldValue: null, newValue: "2026-12-01T00:00:00.000Z", changedBy: "Sam" })).toBe("Due date: none → 2026-12-01 (by Sam)");
+    const long = describeEvent({ field: "notes", oldValue: "", newValue: "x".repeat(200), changedBy: "Sam" });
+    expect(long.length).toBeLessThan(110);
+    expect(long).toContain("…");
+  });
+});
+
+describe("component links", () => {
+  it("opens a graph component in the Explorer, but not a setting or a limit", () => {
+    expect(hasGraphNode("a1b2c3")).toBe(true);
+    expect(hasGraphNode("org::setting::passwordPolicy")).toBe(false);
+  });
+  it("offers Salesforce Setup only for types the server can link to", () => {
+    expect(setupLinkType("Apex Class")).toBe("ApexClass");
+    expect(setupLinkType("Apex Trigger")).toBe("ApexTrigger");
+    expect(setupLinkType("Object")).toBe("SfObject");
+    expect(setupLinkType("Flow")).toBeNull();
+    expect(setupLinkType("Org setting")).toBeNull();
+  });
+});
+
+describe("findings list query", () => {
+  it("opens on the open risks, most severe first", () => {
     expect(DEFAULT_FILTERS.statuses).toEqual(ACTIVE_STATUSES);
-    expect(remediationParams(DEFAULT_FILTERS)).toEqual({ sort: "severity", direction: "desc", statuses: "open,acknowledged,in_progress", limit: "25", offset: "0" });
+    expect(DEFAULT_FILTERS.kind).toBe("risk");
+    expect(remediationParams(DEFAULT_FILTERS)).toEqual({ sort: "severity", direction: "desc", statuses: "open,acknowledged,in_progress", kind: "risk", limit: "25", offset: "0" });
   });
   it("sends only the filters that are set", () => {
-    const params = remediationParams({ ...DEFAULT_FILTERS, statuses: [], sections: ["code", "data"], severities: ["critical"], owner: " Sam ", search: "", overdue: true });
-    expect(params).toMatchObject({ sections: "code,data", severities: "critical", owner: "Sam", overdue: "true" });
+    const params = remediationParams({ ...DEFAULT_FILTERS, statuses: [], kind: undefined, sections: ["code", "access"], severities: ["critical"], owner: " Sam ", search: "", overdue: true });
+    expect(params).toMatchObject({ sections: "code,access", severities: "critical", owner: "Sam", overdue: "true" });
     expect(params).not.toHaveProperty("statuses");
+    expect(params).not.toHaveProperty("kind");
     expect(params).not.toHaveProperty("search");
     expect(params).not.toHaveProperty("expiringRisk");
   });
@@ -136,6 +224,12 @@ describe("remediation query", () => {
     const params = remediationParams(DEFAULT_FILTERS, { paged: false });
     expect(params).not.toHaveProperty("limit");
     expect(params).not.toHaveProperty("offset");
+  });
+  it("sorts a column the way people expect on the first click", () => {
+    expect(firstDirection("severity")).toBe("desc");
+    expect(firstDirection("firstDetectedAt")).toBe("desc");
+    expect(firstDirection("title")).toBe("asc");
+    expect(firstDirection("dueDate")).toBe("asc");
   });
 });
 

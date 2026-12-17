@@ -74,38 +74,8 @@ async function callAiProvider(prompt: string): Promise<string> {
   }
 }
 
-export async function explainFinding(findingId: string) {
-  const finding = await prisma.finding.findUniqueOrThrow({ where: { id: findingId } });
-
-  const prompt = `You are a Salesforce technical architect. A scan flagged this technical debt finding:
-
-Category: ${finding.category}
-Rule: ${finding.ruleKey}
-Severity: ${finding.severity}
-Component: ${finding.componentType} "${finding.componentName}"
-Title: ${finding.title}
-Detail: ${finding.detail}
-
-Reply with exactly two sections, plain text, no markdown headers:
-EXPLANATION: <2-3 sentences explaining why this matters in plain English>
-RECOMMENDATION: <concrete, actionable steps to fix it>`;
-
-  const text = await callAiProvider(prompt);
-
-  const explanationMatch = text.match(/EXPLANATION:\s*([\s\S]*?)RECOMMENDATION:/i);
-  const recommendationMatch = text.match(/RECOMMENDATION:\s*([\s\S]*)/i);
-
-  const explanation = explanationMatch?.[1]?.trim() || text;
-  const recommendation = recommendationMatch?.[1]?.trim() || "";
-
-  return prisma.aiRecommendation.create({
-    data: { findingId, explanation, recommendation },
-  });
-}
-
 // Cap how much source we send per component — keeps token usage/cost bounded for large
-// Apex classes/LWC bundles. Not persisted (no AiRecommendation row) since it's not tied to
-// a finding; re-clicking "Explain" just asks the provider again.
+// Apex classes/LWC bundles. Not persisted; re-clicking "Explain" just asks the provider again.
 const SOURCE_CHAR_LIMIT = 6000;
 
 async function describeComponent(scanId: string, type: string, name: string): Promise<string | null> {

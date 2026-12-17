@@ -1,5 +1,9 @@
 # Port Design: Org Intelligence (Graph Explorer + Org Health) to the standalone app
 
+> **Superseded in part.** Section 8 (Org Health) and the Org Health bullets in section 13 describe the first port
+> (seven independently scored sections, a Data check, per-section scores). That design was replaced by one assessment
+> with one severity rubric and one score; see `docs/Assessment.md`. The Graph Explorer parts of this document still apply.
+
 Status: DRAFT for review. Derived from four source investigations (Explorer UI, graph core and scanners,
 Org Health, integration map of this repo).
 Source: the Salesforce-native Org Intelligence project (Apex/LWC). Target: this repo
