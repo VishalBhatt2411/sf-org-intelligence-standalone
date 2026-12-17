@@ -1,4 +1,4 @@
-# Salesforce Tech Debt AI + Org Intelligence
+# Salesforce Org Intelligence
 
 Connect a Salesforce org, scan its metadata, and get:
 
@@ -255,7 +255,7 @@ is only logged. Design and the reasons for each change from the source are in `d
 - **Record**: pick an object, then one of its records, to draw its parent and child records live from the org.
   Nothing about the records is stored.
 
-Search, expand/collapse, hub clustering, a mini-map, breadcrumbs, dark canvas and directional impact analysis are included. The graph is read lazily (expansion capped at 500 nodes, impact at 150).
+Search, expand/collapse, hub clustering, a mini-map, breadcrumbs, dark canvas and directional impact analysis are included. The graph is read lazily (expansion capped at 500 nodes, impact at 150). To give the diagram room, the navigation collapses to an icon rail on the Graph Explorer tab (toggle it with the button at the top of the rail; the choice is remembered), and a fitted diagram re-fits when the pane resizes.
 
 **Org Health** (`frontend/src/health`, `backend/src/health`): Metadata, Code and Data are scored; Automation and
 Security show facts; Storage reports limits. Scan-based sections update with each scan or on **Refresh**; Security
@@ -283,7 +283,10 @@ Scores are computed on the server (Good >= 70, Warning >= 40, Critical < 40). Th
   hundreds of describe calls per scan.
 - Graph Explorer: Field mode lists relationship fields only; "Highlight on Graph" works in Object mode only; Record
   mode has no field breakdown; the canvas opens at 100% zoom (use **Fit to Screen**).
-- The frontend has pure-function tests but no browser (DOM) tests.
+- The frontend has pure-function tests but no browser (DOM) tests. The full flow (connect, scan, Graph Explorer in
+  all three lenses, every Org Health section including the live Security, Data and Storage reads, and finding
+  triage) was exercised by hand against a Developer Edition org; other org shapes (very large orgs, orgs with
+  restricted permissions) have not been.
 - Not in v1: test coverage in Code Health, field-level security and Health Check score in Security, duplicate-rule
   integration in Data Health, Hierarchy Manager.
 

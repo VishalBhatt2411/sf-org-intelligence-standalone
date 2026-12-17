@@ -70,7 +70,7 @@ export async function buildPdfReport(scanId: string): Promise<Buffer> {
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     doc.on("error", reject);
 
-    doc.fontSize(20).text("Salesforce Tech Debt Report", { align: "left" });
+    doc.fontSize(20).text("Salesforce Org Intelligence Report", { align: "left" });
     doc.moveDown(0.5);
     doc.fontSize(10).fillColor("#555").text(`Org: ${scan.connection.instanceUrl}`);
     doc.text(`Scan date: ${scan.startedAt.toLocaleString()}`);

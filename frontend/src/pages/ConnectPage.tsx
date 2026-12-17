@@ -39,7 +39,7 @@ export function ConnectPage() {
           for Salesforce
         </Typography>
         <Typography variant="h5" gutterBottom>
-          Salesforce Tech Debt AI
+          Salesforce Org Intelligence
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 4 }}>
           {localSetup
