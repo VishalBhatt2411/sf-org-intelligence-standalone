@@ -9,6 +9,7 @@ import { CoverageBanner, NoGraphState } from "./StartScreen";
 import { FieldModeView } from "./FieldModeView";
 import { graphApi, type GraphNode } from "./graphApi";
 import { errorMessage } from "./nodeStyle";
+import { ToolbarSlotContext } from "./LensToolbar";
 import { ObjectModeView } from "./ObjectModeView";
 import { RecordModeView } from "./RecordModeView";
 
@@ -36,6 +37,7 @@ export function ExplorerPage({ connectionId, initialNodeKey = null, onInitialNod
   const notify = useToast();
   const [lens, setLens] = useState<Lens>("object");
   const [dark, setDark] = useState(readDark);
+  const [toolbarEl, setToolbarEl] = useState<HTMLElement | null>(null);
   const [pending, setPending] = useState<{ lens: Lens; node: GraphNode } | null>(null);
 
   const summary = useQuery({ queryKey: ["graph", "summary", connectionId], queryFn: () => graphApi(connectionId).summary(), staleTime: 30_000 });
@@ -108,15 +110,14 @@ export function ExplorerPage({ connectionId, initialNodeKey = null, onInitialNod
       {/* One slim row: the lens tabs (the "Analyze" choice), when the graph was built, and the canvas theme. */}
       <Box sx={{ flexShrink: 0, px: { xs: 2, md: 3 }, bgcolor: "background.paper", borderBottom: "1px solid", borderColor: "divider" }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 2, minWidth: 0 }}>
-          <Typography variant="overline" color="text.secondary" sx={{ letterSpacing: 1, display: { xs: "none", sm: "block" }, flexShrink: 0 }}>
-            Analyze
-          </Typography>
           <Tabs value={lens} onChange={(_, v: Lens) => setLens(v)} aria-label="Analyze" sx={{ minHeight: 36, flexShrink: 0, "& .MuiTab-root": { minHeight: 36, py: 0, textTransform: "none", fontWeight: 600 } }}>
             <Tab value="object" label="Object" />
             <Tab value="field" label="Field" />
             <Tab value="record" label="Record" />
           </Tabs>
-          <Box sx={{ flexGrow: 1, minWidth: 0, display: "flex", justifyContent: "flex-end" }}>{data.coverage === "complete" && <CoverageBanner summary={data} compact />}</Box>
+          {/* The active lens' own controls (object picker, breadcrumb) live here, beside the tabs. */}
+          <Box ref={setToolbarEl} sx={{ flexGrow: 1, minWidth: 0, display: "flex", alignItems: "center", py: 0.5 }} />
+          {data.coverage === "complete" && <Box sx={{ flexShrink: 1, minWidth: 0, display: { xs: "none", lg: "block" } }}><CoverageBanner summary={data} compact /></Box>}
           <Tooltip title={dark ? "Light canvas" : "Dark canvas"}>
             <IconButton size="small" onClick={toggleDark} aria-label="Toggle dark canvas">
               {dark ? <LightModeRoundedIcon fontSize="small" /> : <DarkModeRoundedIcon fontSize="small" />}
@@ -132,13 +133,19 @@ export function ExplorerPage({ connectionId, initialNodeKey = null, onInitialNod
 
       {/* All lenses stay mounted so each keeps its own state when the tab changes. */}
       <Box sx={{ display: lens === "object" ? "flex" : "none", flexDirection: "column", flex: 1, minHeight: 0 }}>
+        <ToolbarSlotContext.Provider value={{ element: toolbarEl, active: lens === "object" }}>
         <ObjectModeView connectionId={connectionId} summary={data} dark={dark} instanceUrl={instanceUrl} pendingNode={pendingFor("object")} onPendingHandled={() => setPending(null)} />
+        </ToolbarSlotContext.Provider>
       </Box>
       <Box sx={{ display: lens === "field" ? "flex" : "none", flexDirection: "column", flex: 1, minHeight: 0 }}>
+        <ToolbarSlotContext.Provider value={{ element: toolbarEl, active: lens === "field" }}>
         <FieldModeView connectionId={connectionId} summary={data} dark={dark} instanceUrl={instanceUrl} pendingNode={pendingFor("field")} onPendingHandled={() => setPending(null)} />
+        </ToolbarSlotContext.Provider>
       </Box>
       <Box sx={{ display: lens === "record" ? "flex" : "none", flexDirection: "column", flex: 1, minHeight: 0 }}>
+        <ToolbarSlotContext.Provider value={{ element: toolbarEl, active: lens === "record" }}>
         <RecordModeView connectionId={connectionId} summary={data} dark={dark} instanceUrl={instanceUrl} />
+        </ToolbarSlotContext.Provider>
       </Box>
     </Box>
   );

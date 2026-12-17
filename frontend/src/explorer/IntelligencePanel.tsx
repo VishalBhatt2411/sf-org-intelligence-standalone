@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, AlertTitle, Box, Button, Chip, CircularProgress, Collapse, IconButton, InputAdornment, Skeleton, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery } from "@mui/material";
+import ArrowBackRounded from "@mui/icons-material/ArrowBackRounded";
 import AccountTreeOutlined from "@mui/icons-material/AccountTreeOutlined";
 import BoltOutlined from "@mui/icons-material/BoltOutlined";
 import ChevronRight from "@mui/icons-material/ChevronRight";
@@ -137,7 +138,7 @@ function Section({ id, title, icon, open, onToggle, count, children }: SectionPr
         sx={{ all: "unset", boxSizing: "border-box", width: "100%", display: "flex", alignItems: "center", gap: 1, px: 1.5, py: 1, cursor: "pointer", "&:hover": { bgcolor: "action.hover" }, "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: -2 } }}
       >
         <Box sx={{ display: "flex", color: TINT[id], "& svg": { fontSize: 18 } }}>{icon}</Box>
-        <Typography sx={{ flex: 1, fontSize: 11.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "text.primary" }}>{title}</Typography>
+        <Typography sx={{ flex: 1, fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "text.primary" }}>{title}</Typography>
         {count !== undefined && <CountPill value={count} />}
         <ChevronRight sx={{ fontSize: 18, color: "text.secondary", transition: reduceMotion ? "none" : "transform .15s", transform: open ? "rotate(90deg)" : "none" }} />
       </Box>
@@ -148,7 +149,7 @@ function Section({ id, title, icon, open, onToggle, count, children }: SectionPr
   );
 }
 
-const outlineButton = { textTransform: "none", fontWeight: 600, fontSize: 12.5 } as const;
+const outlineButton = { textTransform: "none", fontWeight: 600, fontSize: 13 } as const;
 
 function KeyValueGrid({ rows }: { rows: Array<[string, string]> }) {
   return (
@@ -187,7 +188,7 @@ const TableHead = ({ cols }: { cols: string[] }) => (
   <Box component="thead">
     <Box component="tr">
       {cols.map((c, i) => (
-        <Box key={`${c}:${i}`} component="th" sx={{ textAlign: "left", fontSize: 10.5, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "text.secondary", pb: 0.5, pr: 1, whiteSpace: "nowrap" }}>
+        <Box key={`${c}:${i}`} component="th" sx={{ textAlign: "left", fontSize: 11, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "text.secondary", pb: 0.5, pr: 1, whiteSpace: "nowrap" }}>
           {c}
         </Box>
       ))}
@@ -216,6 +217,10 @@ type Props = {
   // Drill-down row actions. Without them the buttons are hidden.
   openSetup?: (node: MetadataNodeRef) => Promise<OpenResult>;
   onShowOnGraph?: (nodeKey: string) => void;
+  // Selecting a card on the canvas moves the panel to it; these let the user step back to where they were.
+  onBack?: () => void;
+  backLabel?: string | null;
+  anchorLabel?: string | null;
 };
 
 export function IntelligencePanel(p: Props) {
@@ -241,9 +246,8 @@ export function IntelligencePanel(p: Props) {
       component="aside"
       aria-label="Intelligence Panel"
       sx={{
-        flex: { md: collapsed ? "0 0 44px" : 1 },
-        minWidth: { md: collapsed ? 44 : 320 },
-        maxWidth: { md: collapsed ? 44 : 420 },
+        flex: { md: "0 0 auto" },
+        width: { md: collapsed ? 44 : "clamp(360px, 32vw, 500px)" },
         maxHeight: { xs: collapsed ? "none" : "45%", md: "none" },
         display: "flex",
         flexDirection: "column",
@@ -255,7 +259,7 @@ export function IntelligencePanel(p: Props) {
       }}
     >
       <Stack direction={collapsed ? { xs: "row", md: "column" } : "row"} alignItems="center" spacing={0.5} sx={{ px: collapsed ? 0.5 : 1.5, py: 0.75, borderBottom: collapsed ? undefined : "1px solid", borderColor: "divider" }}>
-        {!collapsed && <Typography sx={{ flex: 1, fontSize: 11.5, fontWeight: 800, letterSpacing: "0.1em", textTransform: "uppercase" }}>Intelligence Panel</Typography>}
+        {!collapsed && <Typography sx={{ flex: 1, fontSize: 11, fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase" }}>Intelligence Panel</Typography>}
         {!collapsed && (
           <Tooltip title={pinned ? "Unpin sections" : "Keep this section layout when the selection changes"}>
             <IconButton size="small" aria-label={pinned ? "Unpin sections" : "Pin sections"} aria-pressed={pinned} onClick={() => setPinned((v) => !v)} color={pinned ? "primary" : "default"}>
@@ -269,6 +273,18 @@ export function IntelligencePanel(p: Props) {
           </IconButton>
         </Tooltip>
       </Stack>
+      {!collapsed && p.onBack && (
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 1.5, py: 0.75, borderBottom: "1px solid", borderColor: "divider", bgcolor: "action.hover" }}>
+          <Button size="small" startIcon={<ArrowBackRounded sx={{ fontSize: 16 }} />} onClick={p.onBack} sx={{ textTransform: "none", fontWeight: 600, fontSize: 12, py: 0.25, minWidth: 0, flexShrink: 0 }}>
+            Back{p.backLabel ? ` to ${p.backLabel}` : ""}
+          </Button>
+          {p.anchorLabel && (
+            <Typography noWrap sx={{ fontSize: 11, color: "text.secondary", minWidth: 0 }}>
+              Anchor: {p.anchorLabel}
+            </Typography>
+          )}
+        </Box>
+      )}
       {!collapsed && (
         <Box sx={{ flex: 1, overflowY: "auto", minHeight: 0 }}>
           {p.nodeKey ? <PanelBody key={p.nodeKey} {...p} nodeKey={p.nodeKey} open={open} onToggle={toggle} coverageOpen={coverageOpen} onToggleCoverage={toggleCoverage} /> : <Typography sx={{ p: 2, fontSize: 13, color: "text.secondary" }}>Select a node to see its details.</Typography>}
@@ -381,13 +397,13 @@ function PanelBody({ api, connectionId, nodeKey, view, highlighted, onSelectNode
                 })}
               </Stack>
             )}
-            {cat.truncated && <Typography sx={{ mt: 1, fontSize: 11.5, color: "text.secondary" }}>Showing the first results only — more exist than are listed here.</Typography>}
+            {cat.truncated && <Typography sx={{ mt: 1, fontSize: 12, color: "text.secondary" }}>Showing the first results only — more exist than are listed here.</Typography>}
             <Box sx={{ mt: 1 }}>
-              <Box component="button" type="button" aria-expanded={Boolean(coverageOpen[id])} onClick={() => onToggleCoverage(id)} sx={{ all: "unset", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 0.5, fontSize: 11.5, color: "text.secondary", "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
+              <Box component="button" type="button" aria-expanded={Boolean(coverageOpen[id])} onClick={() => onToggleCoverage(id)} sx={{ all: "unset", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 0.5, fontSize: 12, color: "text.secondary", "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" } }}>
                 <ChevronRight sx={{ fontSize: 14, transform: coverageOpen[id] ? "rotate(90deg)" : "none" }} />
                 Coverage details
               </Box>
-              {coverageOpen[id] && <Typography sx={{ fontSize: 11.5, color: "text.secondary", mt: 0.5 }}>{cat.coverageNote ?? "No coverage limitations were reported for this category."}</Typography>}
+              {coverageOpen[id] && <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}>{cat.coverageNote ?? "No coverage limitations were reported for this category."}</Typography>}
             </Box>
           </>
         )}
@@ -473,7 +489,7 @@ function PanelBody({ api, connectionId, nodeKey, view, highlighted, onSelectNode
                       {errorMessage(counts.error)}
                     </Alert>
                   )}
-                  {counts.data?.truncated && <Typography sx={{ fontSize: 11.5, color: "text.secondary" }}>{COUNTS_TRUNCATED_NOTE}</Typography>}
+                  {counts.data?.truncated && <Typography sx={{ fontSize: 12, color: "text.secondary" }}>{COUNTS_TRUNCATED_NOTE}</Typography>}
                 </>
               )}
             </Stack>
@@ -484,7 +500,7 @@ function PanelBody({ api, connectionId, nodeKey, view, highlighted, onSelectNode
               ) : (
                 relationshipSectionRows.map((row) => <CountRow key={row.key} label={row.label} value={row.count} onClick={() => openDrilldown(row.direction, row.edgeTypeKey, row.relationshipLabel)} />)
               )}
-              {data.edgeTotal > 0 && <Typography sx={{ fontSize: 11.5, color: "text.secondary", mt: 0.5 }}>{directConnectionNote(data.edgeTotal)}</Typography>}
+              {data.edgeTotal > 0 && <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}>{directConnectionNote(data.edgeTotal)}</Typography>}
             </Stack>
           )}
         </Section>
@@ -549,7 +565,7 @@ function PanelBody({ api, connectionId, nodeKey, view, highlighted, onSelectNode
                     ))}
                   </Stack>
                 )}
-                {impact.data.truncated && <Typography sx={{ fontSize: 11.5, color: "text.secondary", mb: 1 }}>The result was capped; focus on a narrower component to see everything.</Typography>}
+                {impact.data.truncated && <Typography sx={{ fontSize: 12, color: "text.secondary", mb: 1 }}>The result was capped; focus on a narrower component to see everything.</Typography>}
                 <Box sx={{ maxHeight: 260, overflow: "auto" }}>
                   <Box component="table" sx={{ borderCollapse: "collapse", width: "100%" }}>
                     <TableHead cols={[impactColumnHeader(impactDir), "Type", "Hops", ""]} />
@@ -595,7 +611,7 @@ function PanelBody({ api, connectionId, nodeKey, view, highlighted, onSelectNode
       )}
 
       <Box sx={{ borderTop: "1px solid", borderColor: "divider", px: 1.5, py: 1.25 }}>
-        <Typography sx={{ fontSize: 11.5, color: "text.secondary" }}>
+        <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
           {intelligence.data?.lastScannedAt ? `Metadata intelligence last scanned ${new Date(intelligence.data.lastScannedAt).toLocaleString()}` : intelligence.data ? "Never scanned — run a scan to build metadata intelligence." : " "}
           {intelligence.data?.hasCoverageLimitations && <Box component="span" sx={{ color: "warning.main" }}> · Some dependency types were not fully scanned</Box>}
         </Typography>
@@ -649,7 +665,7 @@ function FieldsBody({ fields, totals, show, onShow, onSelectNode }: { fields: Fi
         {tiles.map(([label, value]) => (
           <Box key={label} sx={{ bgcolor: "action.hover", borderRadius: 1.5, px: 0.75, py: 0.75, textAlign: "center" }}>
             <Typography sx={{ fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{value ?? "—"}</Typography>
-            <Typography sx={{ fontSize: 10, color: "text.secondary" }}>{label}</Typography>
+            <Typography sx={{ fontSize: 11, color: "text.secondary" }}>{label}</Typography>
           </Box>
         ))}
       </Box>

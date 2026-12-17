@@ -92,9 +92,9 @@ function Inner({ nodes, edges, view: suppliedView, kind = "Object", centerNodeKe
   const [showAllOutgoing, setShowAllOutgoing] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
-  // Native opens at 100%; "Fit to Screen" is an explicit choice.
+  // Opens fitted to the pane (never enlarged past 100%), so both lanes are visible; zooming switches to a fixed level.
   const [zoom, setZoom] = useState(1);
-  const [zoomMode, setZoomMode] = useState("custom");
+  const [zoomMode, setZoomMode] = useState("fit");
   useEffect(() => onModeChange?.(mode), [mode, onModeChange]);
   const wrapperRef = useRef<HTMLDivElement>(null);
 
@@ -108,7 +108,7 @@ function Inner({ nodes, edges, view: suppliedView, kind = "Object", centerNodeKe
   const fit = useCallback(() => {
     const el = wrapperRef.current;
     if (!el || el.clientWidth === 0) return;
-    setZoom(clamp(Math.min(el.clientWidth / diagram.canvasWidth, el.clientHeight / diagram.canvasHeight), MIN_ZOOM, MAX_ZOOM));
+    setZoom(clamp(Math.min(el.clientWidth / diagram.canvasWidth, el.clientHeight / diagram.canvasHeight, 1), MIN_ZOOM, MAX_ZOOM));
     setZoomMode("fit");
   }, [diagram.canvasWidth, diagram.canvasHeight]);
 
@@ -361,6 +361,28 @@ function Inner({ nodes, edges, view: suppliedView, kind = "Object", centerNodeKe
           : laneTitle("OBJECTS THIS OBJECT REFERENCES", "Outgoing Relationships", "Fields on this object that look up or master-detail to another object", "right")}
       </Stack>
 
+      <Box sx={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+        <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap" sx={{ position: "absolute", left: 12, bottom: 10, zIndex: 2, maxWidth: "calc(100% - 190px)", px: 1.25, py: 0.5, borderRadius: 2, bgcolor: t.surface, border: "1px solid", borderColor: t.border, opacity: 0.94 }}>
+          {legend.map((l) => (
+            <Stack key={l.label} direction="row" spacing={0.75} alignItems="center">
+              <svg width="26" height="8" aria-hidden>
+                <line x1="0" y1="4" x2="26" y2="4" stroke={l.color} strokeWidth={l.width} strokeDasharray={l.dashed ? "5 4" : undefined} />
+              </svg>
+              <Typography sx={{ fontSize: 11, color: t.muted }}>{l.label}</Typography>
+            </Stack>
+          ))}
+        </Stack>
+        <Stack direction="row" alignItems="center" spacing={0.25} sx={{ position: "absolute", right: 14, bottom: 10, zIndex: 2, borderRadius: 2, bgcolor: t.surface, border: "1px solid", borderColor: t.border }}>
+          <IconButton size="small" aria-label="Zoom out" onClick={() => setZoomTo(zoom - ZOOM_STEP)} disabled={zoom <= MIN_ZOOM}>
+            <Remove fontSize="small" />
+          </IconButton>
+          <Button size="small" onClick={() => setZoomTo(1)} aria-label="Reset zoom" sx={{ minWidth: 48, fontSize: 12, textTransform: "none" }}>
+            {Math.round(zoom * 100)}%
+          </Button>
+          <IconButton size="small" aria-label="Zoom in" onClick={() => setZoomTo(zoom + ZOOM_STEP)} disabled={zoom >= MAX_ZOOM}>
+            <Add fontSize="small" />
+          </IconButton>
+        </Stack>
       <Box ref={wrapperRef} sx={{ position: "relative", flex: 1, minHeight: 0, overflow: "auto" }}>
         <IconButton
           size="small"
@@ -448,30 +470,8 @@ function Inner({ nodes, edges, view: suppliedView, kind = "Object", centerNodeKe
           )}
         </svg>
       </Box>
+      </Box>
 
-      <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ flexShrink: 0, px: 2, py: 0.25, bgcolor: t.surface, borderTop: "1px solid", borderColor: t.border }}>
-        <Stack direction="row" spacing={2} useFlexGap flexWrap="wrap">
-          {legend.map((l) => (
-            <Stack key={l.label} direction="row" spacing={0.75} alignItems="center">
-              <svg width="26" height="8" aria-hidden>
-                <line x1="0" y1="4" x2="26" y2="4" stroke={l.color} strokeWidth={l.width} strokeDasharray={l.dashed ? "5 4" : undefined} />
-              </svg>
-              <Typography sx={{ fontSize: 11, color: t.muted }}>{l.label}</Typography>
-            </Stack>
-          ))}
-        </Stack>
-        <Stack direction="row" alignItems="center" spacing={0.5}>
-          <IconButton size="small" aria-label="Zoom out" onClick={() => setZoomTo(zoom - ZOOM_STEP)} disabled={zoom <= MIN_ZOOM}>
-            <Remove fontSize="small" />
-          </IconButton>
-          <Button size="small" onClick={() => setZoomTo(1)} aria-label="Reset zoom" sx={{ minWidth: 48, fontSize: 12, textTransform: "none" }}>
-            {Math.round(zoom * 100)}%
-          </Button>
-          <IconButton size="small" aria-label="Zoom in" onClick={() => setZoomTo(zoom + ZOOM_STEP)} disabled={zoom >= MAX_ZOOM}>
-            <Add fontSize="small" />
-          </IconButton>
-        </Stack>
-      </Stack>
     </Box>
   );
 }

@@ -9,8 +9,10 @@ import { openSetupFor, type OpenResult } from "./openInSalesforce";
 import { IntelligencePanel } from "./IntelligencePanel";
 import { buildObjectRelationshipView, OBJECT_MODE_EDGE_TYPES, type ConnectorField, type ObjectConnector, type ObjectRef, type VisibilityMode } from "./objectRelationshipView";
 import { ReadyToMap } from "./ReadyToMap";
+import { LensToolbar } from "./LensToolbar";
 import { RelationshipCanvas } from "./RelationshipCanvas";
 import type { MetadataNodeRef } from "./salesforceLinks";
+import { backTarget, currentOf, goBack, pushSelection, startHistory, type SelectionHistory } from "./selectionHistory";
 import { useExplorer } from "./useExplorer";
 
 type ObjectModeViewProps = {
@@ -48,6 +50,10 @@ export function ObjectModeView({ connectionId, summary, dark, instanceUrl, pendi
     setOpenError(null);
   }, [state.rootKey]);
   const working = useMemo(() => mergeImpactOverlay(ex.graph, overlay), [ex.graph, overlay]);
+
+  // What the panel has shown, so selecting a card on the canvas is never a one-way trip: Back returns to the
+  // previous subject and finally to the anchored object. Scoped to the anchor, so a new anchor starts fresh.
+  const [selection, setSelection] = useState<{ root: string | null; stack: SelectionHistory }>({ root: null, stack: [] });
 
   // "Highlight on Graph" hands over keys only; the impact answer is already in the query cache.
   const onHighlight = (keys: string[] | null) => {
@@ -92,12 +98,25 @@ export function ObjectModeView({ connectionId, summary, dark, instanceUrl, pendi
   const openField = (f: ConnectorField) => openSetup({ kind: "CustomField", fqn: f.fieldFqn ?? "", label: f.fieldApiName ?? undefined });
 
   const trail = state.trail.map((key) => ({ key, label: state.nodes[key]?.label ?? "…" }));
-  const detailKey = state.selectedKey;
+  const history: SelectionHistory = rootKey ? (selection.root === rootKey ? selection.stack : startHistory(rootKey)) : [];
+  const detailKey = currentOf(history) ?? state.selectedKey;
+  const previousKey = backTarget(history);
+  const selectNode = (key: string) => {
+    if (!rootKey) return;
+    setSelection({ root: rootKey, stack: pushSelection(history, key) });
+    ex.select(key);
+  };
+  const goBackOne = () => {
+    if (!rootKey || !previousKey) return;
+    setSelection({ root: rootKey, stack: goBack(history) });
+    ex.select(previousKey);
+  };
+  const labelOf = (key: string | null) => (key ? (state.nodes[key]?.label ?? "previous selection") : null);
   const workingView = useMemo(() => (rootKey ? buildObjectRelationshipView(working.nodes, working.edges, rootKey) : null), [working.nodes, working.edges, rootKey]);
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-      <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap" sx={{ flexShrink: 0, px: { xs: 2, md: 3 }, py: 0.75, borderBottom: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}>
+      <LensToolbar>
         <AnchorSearch api={api} connectionId={connectionId} typeKey={objectTypeKey ?? ""} label="Choose an object" placeholder="Search objects…" typeLabel="Object" disabled={!objectTypeKey} onPick={ex.focus} anchoredLabel={rootNode?.label ?? null} />
         <Breadcrumbs maxItems={5} separator="›" sx={{ flexGrow: 1, minWidth: 0, fontSize: 13 }}>
           <Link component="button" underline="hover" color="text.secondary" onClick={ex.clear} sx={{ fontSize: 13 }}>
@@ -115,14 +134,14 @@ export function ObjectModeView({ connectionId, summary, dark, instanceUrl, pendi
             ),
           )}
         </Breadcrumbs>
-      </Stack>
+      </LensToolbar>
 
       <Box sx={{ display: "flex", flexGrow: 1, minHeight: 0, flexDirection: { xs: "column", md: "row" } }}>
         {!rootKey ? (
           <ReadyToMap lens="object" />
         ) : (
           <>
-            <Box sx={{ position: "relative", flex: 3, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", p: 1, gap: 1 }}>
+            <Box sx={{ position: "relative", flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", p: 1, gap: 1 }}>
               {rootError && (
                 <Alert severity="error" action={<Button size="small" color="inherit" onClick={() => void ex.expand(rootKey)}>Retry</Button>}>
                   <strong>Couldn't load that part of the graph.</strong> {rootError}
@@ -147,7 +166,7 @@ export function ObjectModeView({ connectionId, summary, dark, instanceUrl, pendi
                   edges={working.edges}
                   centerNodeKey={rootKey}
                   dark={dark}
-                  onSelect={ex.select}
+                  onSelect={selectNode}
                   onExploreFromHere={(key) => {
                     const node = state.nodes[key];
                     if (node) ex.focus(node);
@@ -175,7 +194,10 @@ export function ObjectModeView({ connectionId, summary, dark, instanceUrl, pendi
               view={rootReady ? workingView : null}
               workingNodes={working.nodes}
               highlighted={highlight !== null}
-              onSelectNode={ex.select}
+              onSelectNode={selectNode}
+              backLabel={labelOf(previousKey)}
+              onBack={previousKey ? goBackOne : undefined}
+              anchorLabel={rootNode?.label ?? null}
               onHighlight={onHighlight}
               centerNodeKey={rootKey}
               visibilityMode={visibility}

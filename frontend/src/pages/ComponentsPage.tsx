@@ -1,21 +1,20 @@
-import { useEffect, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Box,
   Typography,
   Paper,
   Chip,
-  List,
-  ListItemButton,
   Collapse,
   ButtonBase,
   Divider,
-  TextField,
   Stack,
   Grid,
 } from "@mui/material";
 import { api, AccessGrant, ComponentUsage, UsageRef } from "../api/client";
 import { OpenInSalesforceButton } from "../components/OpenInSalesforceButton";
+import { ExplainWithAi, ObjectFieldsExplorer } from "../components/ObjectFieldsExplorer";
+import { deleteRiskFor, groupRefs } from "../components/usageFormat";
 
 const LIST_HEIGHT = 420;
 const USED_COLOR = "#14854F";
@@ -31,80 +30,13 @@ function UsageChip({ usedIn }: { usedIn: UsageRef[] }) {
   );
 }
 
-// Impact Analysis (FRD Phase 6): given who references a component, how risky is deleting it.
-// Simple count-based thresholds, matching the FRD's own example (3 flows + 2 triggers -> HIGH).
-const TYPE_LABELS: Record<string, [string, string]> = {
-  ApexClass: ["Apex Class", "Apex Classes"],
-  ApexTrigger: ["Trigger", "Triggers"],
-  Flow: ["Flow", "Flows"],
-  LightningWebComponent: ["LWC", "LWCs"],
-  SfObject: ["Object", "Objects"],
-  SfField: ["Field", "Fields"],
-  Profile: ["Profile", "Profiles"],
-  PermissionSet: ["Permission Set", "Permission Sets"],
-  ApexPage: ["Visualforce Page", "Visualforce Pages"],
-  ApexComponent: ["Visualforce Component", "Visualforce Components"],
-  WorkflowRule: ["Workflow Rule", "Workflow Rules"],
-};
-
-function typeLabel(type: string, count: number) {
-  const [singular, plural] = TYPE_LABELS[type] || [type, `${type}s`];
-  return count === 1 ? singular : plural;
-}
-
-function groupUsageByType(usedIn: UsageRef[]) {
-  const counts = new Map<string, number>();
-  for (const ref of usedIn) counts.set(ref.type, (counts.get(ref.type) || 0) + 1);
-  return [...counts.entries()].map(([type, count]) => ({ type, count }));
-}
-
 const RISK_COLOR = { low: "#14854F", medium: "#EE9A12", high: "#D93A3F" } as const;
-
-function deleteRiskFor(usedIn: UsageRef[]): { level: keyof typeof RISK_COLOR; label: string } {
-  if (usedIn.length === 0) return { level: "low", label: "Low risk" };
-  if (usedIn.length <= 2) return { level: "medium", label: "Medium risk" };
-  return { level: "high", label: "High risk" };
-}
-
-function ExplainWithAi({ scanId, linkType, linkName }: { scanId: string; linkType: string; linkName: string }) {
-  const explain = useMutation({
-    mutationFn: () =>
-      api
-        .post<{ explanation: string }>(`/scans/${scanId}/explain-component`, { type: linkType, name: linkName })
-        .then((r) => r.data),
-  });
-
-  if (explain.data) {
-    return (
-      <Typography variant="caption" sx={{ display: "block", mt: 1, fontStyle: "italic" }}>
-        {explain.data.explanation}
-      </Typography>
-    );
-  }
-
-  return (
-    <Box sx={{ mt: 1 }}>
-      <ButtonBase
-        onClick={() => explain.mutate()}
-        disabled={explain.isPending}
-        sx={{ fontSize: 12, fontWeight: 700, color: "primary.main" }}
-      >
-        {explain.isPending ? "Asking AI…" : "Explain with AI"}
-      </ButtonBase>
-      {explain.isError && (
-        <Typography variant="caption" color="error" sx={{ display: "block" }}>
-          Couldn't get an explanation — try again.
-        </Typography>
-      )}
-    </Box>
-  );
-}
 
 function RefList({ label, refs }: { label: string; refs: UsageRef[] }) {
   if (refs.length === 0) return null;
   return (
     <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
-      {label}: {groupUsageByType(refs).map((g) => `${g.count} ${typeLabel(g.type, g.count)}`).join(", ")} —{" "}
+      {label}: {groupRefs(refs).map((g) => `${g.names.length} ${g.label}`).join(", ")} —{" "}
       {refs.map((r) => `${r.name} (${r.type})`).join(", ")}
     </Typography>
   );
@@ -259,16 +191,6 @@ function CategoryGroup<T extends { usedIn: UsageRef[]; references: UsageRef[] }>
 }
 
 export function ComponentsPage({ scanId, initialSearch }: { scanId: string; initialSearch?: string }) {
-  const [selectedObject, setSelectedObject] = useState<string | null>(null);
-  const [objectSearch, setObjectSearch] = useState(initialSearch || "");
-
-  useEffect(() => {
-    if (initialSearch) {
-      setObjectSearch(initialSearch);
-      setSelectedObject(null);
-    }
-  }, [initialSearch]);
-
   const usage = useQuery({
     queryKey: ["components", scanId],
     queryFn: () => api.get<ComponentUsage>(`/scans/${scanId}/components`).then((r) => r.data),
@@ -293,14 +215,6 @@ export function ComponentsPage({ scanId, initialSearch }: { scanId: string; init
   });
 
   const processBuilderFlows = usage.data.flows.filter((f) => f.category === "Process Builder");
-
-  const objectSearchQuery = objectSearch.trim().toLowerCase();
-  const filteredObjects = objectSearchQuery
-    ? usage.data.objects.filter((o) => o.apiName.toLowerCase().includes(objectSearchQuery))
-    : usage.data.objects;
-
-  const activeObject =
-    usage.data.objects.find((o) => o.apiName === selectedObject) || filteredObjects[0] || usage.data.objects[0];
 
   return (
     <Box sx={{ p: 4 }}>
@@ -353,71 +267,7 @@ export function ComponentsPage({ scanId, initialSearch }: { scanId: string; init
         </Grid>
       </Grid>
 
-      <Paper sx={{ mb: 3, display: "flex", height: LIST_HEIGHT + 98 }}>
-        <Box sx={{ width: 320, flexShrink: 0, borderRight: "1px solid", borderColor: "divider", display: "flex", flexDirection: "column" }}>
-          <Box sx={{ px: 2, py: 1.5 }}>
-            <Typography variant="subtitle1" gutterBottom>
-              Objects ({usage.data.objects.length})
-            </Typography>
-            <TextField
-              size="small"
-              fullWidth
-              placeholder="Search objects…"
-              value={objectSearch}
-              onChange={(e) => setObjectSearch(e.target.value)}
-            />
-          </Box>
-          <Divider />
-          <List dense disablePadding sx={{ overflowY: "auto" }}>
-            {filteredObjects.map((o) => (
-              <ListItemButton
-                key={o.apiName}
-                selected={o.apiName === activeObject?.apiName}
-                onClick={() => setSelectedObject(o.apiName)}
-                sx={{ display: "flex", alignItems: "center", gap: 1 }}
-              >
-                <Typography
-                  variant="body2"
-                  noWrap
-                  sx={{ minWidth: 0, flexGrow: 1, fontFamily: "'JetBrains Mono', monospace", fontSize: 12.5 }}
-                >
-                  {o.apiName}
-                </Typography>
-                <UsageChip usedIn={o.usedIn} />
-                <OpenInSalesforceButton scanId={scanId} type="SfObject" name={o.apiName} />
-              </ListItemButton>
-            ))}
-            {filteredObjects.length === 0 && (
-              <Typography variant="body2" color="text.secondary" sx={{ p: 2 }}>
-                No objects match "{objectSearch}".
-              </Typography>
-            )}
-          </List>
-        </Box>
-
-        <Box sx={{ flexGrow: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
-          <Box sx={{ px: 2, py: 1.5 }}>
-            <Typography variant="subtitle1" noWrap>
-              {activeObject ? `${activeObject.apiName} — Fields (${activeObject.fields.length})` : "Fields"}
-            </Typography>
-          </Box>
-          <Divider />
-          <Box sx={{ overflowY: "auto", flexGrow: 1 }}>
-            {activeObject?.fields.map((f) => (
-              <UsageRow
-                key={f.apiName}
-                name={`${f.apiName} (${f.type})`}
-                usedIn={f.usedIn}
-                references={f.references}
-                access={f.access}
-                scanId={scanId}
-                linkType="SfField"
-                linkName={`${activeObject.apiName}.${f.apiName}`}
-              />
-            ))}
-          </Box>
-        </Box>
-      </Paper>
+      <ObjectFieldsExplorer scanId={scanId} objects={usage.data.objects} initialSearch={initialSearch} />
 
       <Grid container spacing={3} sx={{ mb: 3 }}>
         <Grid item xs={12} md={6}>

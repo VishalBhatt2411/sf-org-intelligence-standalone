@@ -13,6 +13,7 @@ import { IntelligencePanel } from "./IntelligencePanel";
 import { errorMessage } from "./nodeStyle";
 import { HAS_FIELD_EDGE, OBJECT_TYPE_KEY } from "./objectRelationshipView";
 import { ReadyToMap } from "./ReadyToMap";
+import { LensToolbar } from "./LensToolbar";
 import { DEFAULT_FILTER, applyRelationshipFilter, legendEntries, type RelationshipFilter } from "./relationshipFilter";
 import { metadataSetupTarget } from "./salesforceLinks";
 import { useExplorer } from "./useExplorer";
@@ -187,7 +188,7 @@ export function FieldModeView({ connectionId, summary, dark, instanceUrl = null,
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-      <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap" sx={{ flexShrink: 0, px: { xs: 2, md: 3 }, py: 0.75, borderBottom: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}>
+      <LensToolbar>
         {pickedObject ? (
           <>
             <Box sx={ribbon} data-id="field-mode-object-banner">
@@ -241,7 +242,7 @@ export function FieldModeView({ connectionId, summary, dark, instanceUrl = null,
             )}
           </Breadcrumbs>
         )}
-      </Stack>
+      </LensToolbar>
 
       <Box sx={{ display: "flex", flexGrow: 1, minHeight: 0, flexDirection: { xs: "column", md: "row" } }}>
         {!rootKey ? (

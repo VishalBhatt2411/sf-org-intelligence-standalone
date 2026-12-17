@@ -8,6 +8,7 @@ import { RecordPanel } from "./RecordPanel";
 import { RecordPicker } from "./RecordPicker";
 import { buildRecordRelationshipView } from "./recordRelationshipView";
 import { ReadyToMap } from "./ReadyToMap";
+import { LensToolbar } from "./LensToolbar";
 import { RelationshipCanvas } from "./RelationshipCanvas";
 import { recordUrl } from "./salesforceLinks";
 import type { ObjectRef } from "./objectRelationshipView";
@@ -65,7 +66,7 @@ export function RecordModeView({ connectionId, summary, dark, instanceUrl }: Rec
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-      <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap flexWrap="wrap" sx={{ flexShrink: 0, px: { xs: 2, md: 3 }, py: 0.75, borderBottom: "1px solid", borderColor: "divider", bgcolor: "background.paper" }}>
+      <LensToolbar>
         {object ? (
           <>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ px: 1.25, py: 0.5, borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
@@ -101,7 +102,7 @@ export function RecordModeView({ connectionId, summary, dark, instanceUrl }: Rec
             ),
           )}
         </Breadcrumbs>
-      </Stack>
+      </LensToolbar>
 
       <Box sx={{ display: "flex", flexGrow: 1, minHeight: 0, flexDirection: { xs: "column", md: "row" } }}>
         {!anchor ? (
